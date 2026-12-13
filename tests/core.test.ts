@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from 'vitest';
+import { parseMapsLink, haversineM } from '../src/lib/geo';
+import { searchGazetteer, nearestStation } from '../src/data/stations';
+import { findScenario, rankOptions, DEMO_TRIPS } from '../src/data/journeys';
+import { estimateTaxi, planJourney, resolveDestination } from '../src/lib/routing';
+import { offlineTranslate } from '../src/data/phrases';
+import { orderGeographically } from '../src/pages/Trip';
+import { parseNavitime } from '../server/navitime';
+
+// No backend in unit tests: every /api call fails → offline/reference behaviour.
+vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+
+describe('Google Maps link parsing', () => {
+  it('reads @lat,lng links', () => {
+    const r = parseMapsLink('https://www.google.com/maps/place/Tokyo+Tower/@35.6585805,139.7454329,17z');
+    expect(r?.coord?.lat).toBeCloseTo(35.6586, 3);
+    expect(r?.query).toBe('Tokyo Tower');
+  });
+  it('reads ?q= links', () => {
+    expect(parseMapsLink('https://maps.google.com/?q=35.1,135.2')?.coord).toEqual({ lat: 35.1, lng: 135.2 });
+    expect(parseMapsLink('https://www.google.com/maps/search/?api=1&query=Kinkakuji')?.query).toBe('Kinkakuji');
+  });
+  it('flags short links it cannot expand offline', () => {
+    expect(parseMapsLink('https://maps.app.goo.gl/abc123')?.shortLink).toBe(true);
+  });
+  it('ignores non-map text', () => {
+    expect(parseMapsLink('Shibuya')).toBeNull();
+  });
+});
+
+describe('offline gazetteer', () => {
+  it('finds stations by English, Japanese and alias', () => {
+    expect(searchGazetteer('shibuya')[0]).toMatchObject({ kind: 'station' });
+    expect(searchGazetteer('渋谷').length).toBeGreaterThan(0);
+    expect(searchGazetteer('Ota City')[0]).toMatchObject({ kind: 'station', station: { code: 'KK17' } });
+  });
+  it('nearest station', () => {
+    expect(nearestStation({ lat: 35.6905, lng: 139.7003 }).en).toBe('Shinjuku');
+  });
+});
+
+describe('reference journeys (test scenarios)', () => {
+  it.each(DEMO_TRIPS.map((t) => [t.label, t.from, t.to]))('%s has step-by-step options', (_l, from, to) => {
+    const opts = findScenario(from, to)!;
+    expect(opts.length).toBeGreaterThan(0);
+    for (const o of opts) {
+      expect(o.provenance).toBe('reference'); // never presented as live
+      expect(o.steps.length).toBeGreaterThan(2);
+      expect(o.steps.at(-1)!.kind).toBe('arrive');
+      // platforms are never claimed as verified in reference data
+      for (const s of o.steps) if (s.platform) expect(s.platform.verified).toBe(false);
+    }
+  });
+  it('preference ranking works', () => {
+    const opts = findScenario('Haneda Airport Terminal 3', 'Shibuya')!;
+    expect(rankOptions(opts, 'cheapest')[0].id).toBe('hnd-sby-kk-jy');
+    expect(rankOptions(opts, 'luggage')[0].id).toBe('hnd-sby-bus');
+  });
+});
+
+describe('planning offline', () => {
+  it('adds taxi/walk estimates and reference routes, with a notice', async () => {
+    const shinjuku = { name: 'Shinjuku', coord: { lat: 35.6896, lng: 139.7006 }, station: nearestStation({ lat: 35.6896, lng: 139.7006 }), source: 'gazetteer' as const };
+    const akb = (await resolveDestination('Akihabara')).results[0];
+    const r = await planJourney(shinjuku, akb);
+    expect(r.options.some((o) => o.provenance === 'reference')).toBe(true);
+    expect(r.options.some((o) => o.mode === 'taxi')).toBe(true);
+    expect(r.notices.length).toBeGreaterThan(0);
+  });
+  it('does not invent trains for unknown routes — offers hand-off instead', async () => {
+    const from = { name: 'A', coord: { lat: 35.6896, lng: 139.7006 }, source: 'coords' as const };
+    const to = { name: 'Tokyo Tower', coord: { lat: 35.6586, lng: 139.7454 }, source: 'coords' as const };
+    const r = await planJourney(from, to);
+    expect(r.options.find((o) => o.mode === 'transit')?.id).toBe('handoff');
+  });
+  it('rejects empty input politely', async () => {
+    expect((await resolveDestination('  ')).message).toBeTruthy();
+  });
+});
+
+describe('helpers', () => {
+  it('taxi estimate is plausible for ~5 km in Tokyo', () => {
+    const t = estimateTaxi(5000);
+    expect(t.fare).toBeGreaterThan(2000);
+    expect(t.fare).toBeLessThan(4000);
+  });
+  it('offline phrasebook translation both ways', () => {
+    expect(offlineTranslate('Where is the station?', 'ja')?.ja).toBe('駅はどこですか？');
+    expect(offlineTranslate('ありがとうございます', 'en')?.en).toMatch(/Thank you/);
+  });
+  it('orders stops geographically', () => {
+    const pts = [{ n: 'far', coord: { lat: 35.0, lng: 135.7 } }, { n: 'a', coord: { lat: 35.68, lng: 139.7 } }, { n: 'b', coord: { lat: 35.69, lng: 139.71 } }];
+    expect(orderGeographically(pts, { lat: 35.68, lng: 139.7 }).map((p) => p.n)).toEqual(['a', 'b', 'far']);
+    expect(haversineM({ lat: 35, lng: 139 }, { lat: 35, lng: 139 })).toBe(0);
+  });
+});
+
+describe('NAVITIME parser', () => {
+  it('maps sections to steps with verified fields', () => {
+    const opts = parseNavitime(
+      [
+        {
+          summary: { move: { time: 20, transit_count: 0, walk_distance: 300, fare: { unit_0: 210 }, from_time: '2026-12-13T10:00:00+09:00', to_time: '2026-12-13T10:20:00+09:00' } },
+          sections: [
+            { type: 'point', name: 'start' },
+            { type: 'move', move: 'walk', time: 3, distance: 200 },
+            { type: 'point', name: '新宿', numbering: { departure: [{ symbol: 'JB', number: '10' }] }, start_platform: '13' },
+            { type: 'move', move: 'local_train', line_name: 'JR中央・総武線各駅停車', time: 17, from_time: '2026-12-13T10:03:00+09:00', to_time: '2026-12-13T10:20:00+09:00', transport: { color: '#FFD400', links: [{ direction: '千葉方面' }] } },
+            { type: 'point', name: '秋葉原', numbering: { arrival: [{ symbol: 'JB', number: '19' }] }, gateway: '電気街口' },
+            { type: 'move', move: 'walk', time: 2, distance: 100 },
+            { type: 'point', name: 'goal' },
+          ],
+        },
+      ],
+      'Start',
+      'Akihabara',
+    );
+    const o = opts[0];
+    expect(o.provenance).toBe('live');
+    expect(o.fareJpy).toEqual({ value: 210, verified: true });
+    const board = o.steps.find((s) => s.kind === 'board')!;
+    expect(board.platform).toEqual({ value: '13', verified: true });
+    expect(board.station?.code).toBe('JB10');
+    expect(board.departTime?.value).toBe('10:03');
+    expect(o.steps.find((s) => s.kind === 'ride')!.toStation?.code).toBe('JB19');
+    expect(o.steps.at(-1)!.kind).toBe('arrive');
+  });
+});

@@ -126,3 +126,17 @@ describe('NAVITIME parser', () => {
     expect(o.steps.at(-1)!.kind).toBe('arrive');
   });
 });
+
+describe('loose offline search', () => {
+  it.each([['Anamori inari', 'Anamori-inari'], ['anamoriinari station', 'Anamori-inari'], ['Akihabra', 'Akihabara'], ['shinjiku', 'Shinjuku'], ['Ryōgoku', 'Ryogoku'], ['穴守稲荷', 'Anamori-inari']])('%s → %s', (q, en) => {
+    const hits = searchGazetteer(q);
+    const names = hits.map((h) => (h.kind === 'station' ? h.station.en : h.landmark.nearestStation));
+    expect(names.slice(0, 2)).toContain(en);
+  });
+  it('finds Anamori Inari Shrine as a landmark', () => {
+    expect(searchGazetteer('Anamori Inari shrine')[0]).toMatchObject({ kind: 'landmark' });
+  });
+  it('does not match garbage', () => {
+    expect(searchGazetteer('xqzv')).toEqual([]);
+  });
+});

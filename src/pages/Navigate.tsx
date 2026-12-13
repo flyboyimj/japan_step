@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SearchBox from '../components/SearchBox';
 import { Btn, Card, LineChip, Notice, PageHeader, ProvenanceBadge, ShowCard, Sheet, usd, yen } from '../components/ui';
-import { useLocation, fmtDistance, lastKnownLocation, googleMapsDirectionsUrl } from '../lib/geo';
+import { useLocation, fmtDistance, lastKnownLocation, googleMapsDirectionsUrl, googleMapsSearchUrl, parseMapsLink } from '../lib/geo';
 import { planJourney, resolveDestination, type Place0 } from '../lib/routing';
 import { rankOptions } from '../data/journeys';
 import { STATIONS, nearestStation, stationByName } from '../data/stations';
@@ -177,7 +177,27 @@ export default function Navigate() {
           </Card>
         )}
 
+        {dest && !from && loc.state.status !== 'locating' && (
+          <Btn className="w-full" onClick={() => setPickFrom(true)}>
+            📍 Choose where you're starting from to see routes
+          </Btn>
+        )}
         {message && <Notice tone="warn">{message}</Notice>}
+        {q && !dest && !busy && candidates && candidates.length === 0 && !parseMapsLink(q)?.shortLink && (
+          <div className="grid gap-2">
+            <a
+              href={googleMapsDirectionsUrl({ name: q }, 'transit', from?.coord)}
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-[56px] items-center justify-center rounded-2xl bg-hinomaru px-4 text-center font-bold text-white"
+            >
+              🧭 Directions to “{q}” in Google Maps ↗
+            </a>
+            <a href={googleMapsSearchUrl(q)} target="_blank" rel="noreferrer" className="flex min-h-[52px] items-center justify-center rounded-2xl bg-washi-100 dark:bg-sumi-700 px-4 text-center font-semibold">
+              🔎 Search “{q}” in Google Maps ↗
+            </a>
+          </div>
+        )}
         {busy && <p className="py-4 text-center text-sumi/60 dark:text-washi/60">Working it out…</p>}
 
         {candidates && candidates.length > 1 && !dest && (

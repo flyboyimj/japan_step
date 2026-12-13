@@ -58,7 +58,7 @@ export async function resolveDestination(input: string, near?: LatLng): Promise<
       results: [],
       message: status.geocode
         ? 'No matching place found. Try a station name, landmark or full address.'
-        : 'Address search needs the Google Geocoding key (see README). Offline you can search major stations and landmarks — e.g. "Shibuya", "Senso-ji", "Kyoto".',
+        : `"${q}" isn't in JapanStep's offline list yet. Open it in Google Maps for live directions, or try a nearby station name.`,
     };
   return { results };
 }

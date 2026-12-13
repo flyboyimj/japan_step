@@ -3,7 +3,7 @@ services:
   - type: web
     name: japanstep
     runtime: node
-    plan: starter
+    plan: free   # free works (sleeps when idle, ~1 min wake-up); switch to "starter" ($7/mo) to stay awake
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/status

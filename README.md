@@ -20,6 +20,19 @@ JapanStep is an installable, mobile-first web app (PWA) that guides English-spea
 
 ---
 
+## Go live in about 15 minutes (everything working)
+
+You need four free accounts. Each key you add switches on more of the app.
+
+| # | Create this | Where | Paste as | Turns on |
+|---|---|---|---|---|
+| 1 | **Render** account (sign in with GitHub) | render.com | — (it hosts the app at an `https://…onrender.com` address) | Real web address: location, camera, microphone, install to phone |
+| 2 | **Anthropic API key** (add about $10 credit) | console.anthropic.com → API Keys | `ANTHROPIC_API_KEY` | AI concierge, camera sign/menu translation, free-text translation |
+| 3 | **Google Maps Platform key** (billing on; enable *Places API (New)*, *Geocoding API*, *Routes API*) | console.cloud.google.com → APIs & Services → Credentials | `GOOGLE_MAPS_API_KEY` | Any address search, real nearby places, walking routes |
+| 4 | **RapidAPI key** + subscribe to *NAVITIME Route(totalnavi)* Basic (free, 500 searches/month) | rapidapi.com | `RAPIDAPI_KEY` | Live train, subway and Shinkansen directions |
+
+Then on Render: **New → Blueprint → pick the `japanstep` repository → Apply**. Open the new service, go to **Environment**, paste the keys, and save (it redeploys by itself). Open the `onrender.com` address on your phone and install it (section 6).
+
 ## 1. Quick start
 
 Requirements: **Node.js 20+**.

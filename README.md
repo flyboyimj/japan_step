@@ -31,7 +31,7 @@ You need four free accounts. Each key you add switches on more of the app.
 | 3 | **Google Maps Platform key** (billing on; enable *Places API (New)*, *Geocoding API*, *Routes API*) | console.cloud.google.com → APIs & Services → Credentials | `GOOGLE_MAPS_API_KEY` | Any address search, real nearby places, walking routes |
 | 4 | **RapidAPI key** + subscribe to *NAVITIME Route(totalnavi)* Basic (free, 500 searches/month) | rapidapi.com | `RAPIDAPI_KEY` | Live train, subway and Shinkansen directions |
 
-Then on Render: **New → Blueprint → pick the `japanstep` repository → Apply**. Open the new service, go to **Environment**, paste the keys, and save (it redeploys by itself). Open the `onrender.com` address on your phone and install it (section 6).
+Then on Render: **New → Blueprint → pick the `japan_step` repository → Apply**. Open the new service, go to **Environment**, paste the keys, and save (it redeploys by itself). Open the `onrender.com` address on your phone and install it (section 6).
 
 ## 1. Quick start
 

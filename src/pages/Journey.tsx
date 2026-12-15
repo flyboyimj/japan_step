@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Btn, Empty, Field, LineChip, Notice, ProvenanceBadge, ShowCard, Sheet, provenanceHelp } from '../components/ui';
 import MapView from '../components/MapView';
+import RouteTimeline from '../components/RouteTimeline';
 import { useStored } from '../lib/storage';
 import type { JourneyOption, JourneyStep } from '../lib/types';
 import { speak, stopSpeaking, vibrate, canSpeak } from '../lib/speech';
@@ -231,6 +232,12 @@ export default function Journey() {
 
       <Sheet open={showAll} onClose={() => setShowAll(false)} title="Entire journey">
         <p className="mb-2 text-sm text-sumi/60 dark:text-washi/60">{journey.sourceNote}</p>
+        {journey.mode === 'transit' && (
+          <div className="mb-4">
+            <RouteTimeline option={journey} />
+            <p className="mt-3 text-xs font-bold uppercase opacity-50">Every step</p>
+          </div>
+        )}
         <ol className="space-y-2">
           {steps.map((s, i) => (
             <li key={s.id}>

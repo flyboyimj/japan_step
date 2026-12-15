@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SearchBox from '../components/SearchBox';
+import RouteTimeline from '../components/RouteTimeline';
 import { Btn, Card, LineChip, Notice, PageHeader, ProvenanceBadge, ShowCard, Sheet, usd, yen } from '../components/ui';
 import { useLocation, fmtDistance, lastKnownLocation, googleMapsDirectionsUrl, googleMapsSearchUrl, parseMapsLink } from '../lib/geo';
 import { planJourney, resolveDestination, type Place0 } from '../lib/routing';
@@ -45,6 +46,7 @@ export default function Navigate() {
   const [notices, setNotices] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<null | { ja: string; en: string }>(null);
+  const [openRoute, setOpenRoute] = useState<string | null>(null);
 
   // Resolve origin: explicit ?from=Station, else current location.
   useEffect(() => {
@@ -308,6 +310,22 @@ export default function Navigate() {
                   <span>🧳 Luggage {'●'.repeat(o.luggageScore)}{'○'.repeat(5 - o.luggageScore)}</span>
                   <span>♿ {o.stepFree.value == null ? 'Accessibility unknown' : o.stepFree.value ? 'Step-free possible' : 'Not step-free'}</span>
                 </div>
+                {o.mode === 'transit' && o.provenance === 'live' && (
+                  (i === 0 && openRoute == null) || openRoute === o.id ? (
+                    <>
+                      <RouteTimeline option={o} />
+                      {i !== 0 && (
+                        <button className="text-sm font-semibold underline" onClick={() => setOpenRoute(null)}>
+                          Hide route
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button className="mt-2 text-sm font-semibold text-hinomaru underline" onClick={() => setOpenRoute(o.id)}>
+                      Show the route stop by stop
+                    </button>
+                  )
+                )}
                 <p className="mt-2 text-xs text-sumi/50 dark:text-washi/50">{o.sourceNote}</p>
                 {o.externalLinks && (
                   <div className="mt-3 flex flex-col gap-2">

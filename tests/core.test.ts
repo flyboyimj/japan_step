@@ -204,3 +204,31 @@ describe('rankPlaces', () => {
     expect(rankPlaces(list, 'popular')[0].id).toBe('big46');
   });
 });
+
+describe('buildLegs', () => {
+  it('turns NAVITIME steps into walk → ride → ride → walk legs', async () => {
+    const { buildLegs } = await import('../src/components/RouteTimeline');
+    const V = (value: any) => ({ value, verified: true });
+    const line = (name: string) => ({ name, color: '#f00' });
+    const o: any = {
+      from: { name: 'A', coord: { lat: 1, lng: 1 } }, to: { name: 'B', coord: { lat: 2, lng: 2 } },
+      steps: [
+        { id: '1', kind: 'walk', title: 'Walk to Shibuya', detail: '', durationMin: 2, distanceM: 130, coord: { lat: 1.1, lng: 1.1 } },
+        { id: '2', kind: 'enter_station', title: '', detail: '' },
+        { id: '3', kind: 'board', title: '', detail: 'Best car for exiting: car 6.', line: line('Ginza'), station: { en: 'Shibuya', ja: '渋谷' }, departTime: V('10:00'), platform: V('2'), direction: V('Asakusa') },
+        { id: '4', kind: 'ride', title: '', detail: '', toStation: { en: 'Ginza', ja: '銀座', coord: { lat: 1.5, lng: 1.5 } }, arriveTime: V('10:16'), durationMin: 16, stops: V(8) },
+        { id: '5', kind: 'transfer', title: '', detail: '' },
+        { id: '6', kind: 'board', title: '', detail: '', line: line('Hibiya'), station: { en: 'Ginza', ja: '銀座' }, departTime: V('10:20') },
+        { id: '7', kind: 'ride', title: '', detail: '', toStation: { en: 'Tsukiji', ja: '築地' }, arriveTime: V('10:24'), durationMin: 4 },
+        { id: '8', kind: 'walk', title: 'Walk to B', detail: '', durationMin: 5, distanceM: 300, exit: V('Exit 1') },
+        { id: '9', kind: 'arrive', title: '', detail: '' },
+      ],
+    };
+    const legs = buildLegs(o) as any[];
+    expect(legs.map((l) => l.kind)).toEqual(['walk', 'ride', 'ride', 'walk']);
+    expect(legs[1]).toMatchObject({ depart: '10:00', arrive: '10:16', platform: '2', car: 'car 6', minutes: 16, stops: 8, transfer: false });
+    expect(legs[1].alight.en).toBe('Ginza');
+    expect(legs[2].transfer).toBe(true);
+    expect(legs[3]).toMatchObject({ exit: 'Exit 1', from: { lat: 1.5, lng: 1.5 }, toCoord: { lat: 2, lng: 2 } });
+  });
+});

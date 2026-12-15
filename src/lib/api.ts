@@ -96,8 +96,8 @@ export const api = {
   geocode: (q: string, near?: LatLng) =>
     req<{ results: { name: string; address: string; coord: LatLng }[] }>('/api/geocode', { method: 'POST', body: JSON.stringify({ q, near }) }),
 
-  places: (category: string, near: LatLng, query?: string) =>
-    req<{ places: Place[] }>('/api/places', { method: 'POST', body: JSON.stringify({ category, near, query }) }),
+  places: (category: string, near: LatLng, query?: string, rank?: 'popular') =>
+    req<{ places: Place[] }>('/api/places', { method: 'POST', body: JSON.stringify({ category, near, query, rank }) }),
 
   transit: (from: LatLng, to: LatLng, opts: { fromName: string; toName: string; order?: string }) =>
     req<{ options: JourneyOption[] }>('/api/transit', { method: 'POST', body: JSON.stringify({ from, to, ...opts }), timeoutMs: 25000 }),

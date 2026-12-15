@@ -148,13 +148,14 @@ app.post(
     const type = TYPE_MAP[String(category)];
     // Sights are worth a longer trip, so search wider and let Google rank by popularity.
     const sights = category === 'attraction';
+    const popular = sights || req.body?.rank === 'popular';
     const circle = { center: { latitude: near.lat, longitude: near.lng }, radius: sights ? 5000 : 1500 };
     let places: GPlace[] = [];
     if (type && !query) {
       try {
         const j = await jfetch<{ places?: GPlace[] }>('https://places.googleapis.com/v1/places:searchNearby', {
           method: 'POST', headers,
-          body: JSON.stringify({ includedTypes: [type], maxResultCount: 20, rankPreference: sights ? 'POPULARITY' : 'DISTANCE', languageCode: 'en', regionCode: 'JP', locationRestriction: { circle } }),
+          body: JSON.stringify({ includedTypes: [type], maxResultCount: 20, rankPreference: popular ? 'POPULARITY' : 'DISTANCE', languageCode: 'en', regionCode: 'JP', locationRestriction: { circle } }),
         });
         places = j.places ?? [];
       } catch (e) {

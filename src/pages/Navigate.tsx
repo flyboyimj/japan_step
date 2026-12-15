@@ -9,18 +9,12 @@ import { STATIONS, nearestStation, stationByName } from '../data/stations';
 import type { Accommodation, JourneyOption, RoutePreference } from '../lib/types';
 import { useStored } from '../lib/storage';
 import { useFx, useApiStatus } from '../lib/hooks';
-import { useSettings } from '../lib/settings';
 
+// Routes screen shows trains only; these just change the order.
 const PREFS: { id: RoutePreference; label: string; icon: string }[] = [
-  { id: 'easiest', label: 'Easiest', icon: '😌' },
   { id: 'fastest', label: 'Fastest', icon: '⚡' },
   { id: 'cheapest', label: 'Cheapest', icon: '💴' },
   { id: 'fewest_transfers', label: 'Fewest transfers', icon: '🔁' },
-  { id: 'least_walking', label: 'Least walking', icon: '🚶' },
-  { id: 'luggage', label: 'Luggage-friendly', icon: '🧳' },
-  { id: 'wheelchair', label: 'Wheelchair', icon: '♿' },
-  { id: 'taxi', label: 'Taxi', icon: '🚕' },
-  { id: 'walking', label: 'Walking', icon: '👟' },
 ];
 
 export default function Navigate() {
@@ -29,7 +23,6 @@ export default function Navigate() {
   const fx = useFx();
   const status = useApiStatus();
   const live = !!(status?.places || status?.geocode);
-  const { settings } = useSettings();
   const loc = useLocation();
   const [hotels] = useStored<Accommodation[]>('hotels', []);
   const [, setActive] = useStored<JourneyOption | null>('activeJourney', null);
@@ -47,7 +40,7 @@ export default function Navigate() {
   const manualFrom = useRef(false);
   const [fromMatches, setFromMatches] = useState<Place0[] | null>(null);
   const [fromMsg, setFromMsg] = useState<string | null>(null);
-  const [pref, setPref] = useState<RoutePreference>(settings.luggageDefault ? 'luggage' : 'easiest');
+  const [pref, setPref] = useState<RoutePreference>('fastest');
   const [options, setOptions] = useState<JourneyOption[] | null>(null);
   const [notices, setNotices] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -141,7 +134,13 @@ export default function Navigate() {
     };
   }, [dest, from]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ranked = useMemo(() => (options ? rankOptions(options, pref) : []), [options, pref]);
+  // Trains only. If no train route exists (e.g. it's a short walk), fall back to the walking route.
+  const ranked = useMemo(() => {
+    if (!options) return [];
+    const trains = options.filter((o) => (o.mode === 'transit' || o.mode === 'bus') && o.id !== 'handoff');
+    if (trains.length) return rankOptions(trains, pref).slice(0, 3);
+    return options.filter((o) => o.mode === 'walk' || o.id === 'handoff').slice(0, 1);
+  }, [options, pref]);
 
   const start = (o: JourneyOption) => {
     setActive(o);
@@ -276,7 +275,7 @@ export default function Navigate() {
                 </button>
               ))}
             </div>
-            {ranked.length === 0 && <Notice tone="info">No routes available. Check the destination or choose a different starting point.</Notice>}
+            {ranked.length === 0 && <Notice tone="info">No train route found. Check the destination or choose a different starting point.</Notice>}
             {ranked.map((o, i) => (
               <Card key={o.id} className={i === 0 ? 'border-2 border-hinomaru' : ''}>
                 <div className="mb-1 flex flex-wrap items-center gap-2">

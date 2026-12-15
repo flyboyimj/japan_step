@@ -64,6 +64,68 @@ function code(n: Pt['numbering'], which: 'departure' | 'arrival') {
   return one?.symbol || one?.number ? `${one?.symbol ?? ''}${one?.number ?? ''}` : undefined;
 }
 
+// NAVITIME gives a bare up/down (上り/下り) when it has no destination name.
+function dirWord(d?: string): string | undefined {
+  if (!d) return undefined;
+  if (/^(up|上り)$/i.test(d)) return 'the "up" (inbound) direction';
+  if (/^(down|下り)$/i.test(d)) return 'the "down" (outbound) direction';
+  return d;
+}
+
+// Car position for the quickest exit: 前 = front, 中 = middle, 後 = rear (寄り = "end of").
+export function carPos(g: string): string {
+  const m: Record<string, string> = { 前: 'front', 中: 'middle', 中央: 'middle', 後: 'rear', 後ろ: 'rear', 前寄り: 'front end', 後寄り: 'rear end', 中央寄り: 'middle' };
+  const k = g.trim();
+  return m[k] ? `${m[k]} of the train` : k;
+}
+
+const JP = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
+const JP_RUN = /[\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uff10-\uff5a（）・ー\-]*[\u3005\u3040-\u30ff\u3400-\u9fff][\u3005-\u3007\u3040-\u30ff\u3400-\u9fff（）・ー\-]*/g;
+
+/**
+ * NAVITIME on RapidAPI only returns Japanese names. Replace Japanese runs in the
+ * route with English (via `translate`), keeping every StationRef.ja as the
+ * original so the app can still show the Japanese on signs. Names that can't be
+ * translated stay in Japanese rather than being guessed.
+ */
+export async function englishNames(options: JourneyOption[], translate: (names: string[]) => Promise<Record<string, string>>, cache: Map<string, string>): Promise<JourneyOption[]> {
+  const found = new Set<string>();
+  const walk = (v: unknown, key?: string, fn?: (s: string) => string): unknown => {
+    if (typeof v === 'string') {
+      if (key === 'ja' || key === 'sourceNote' || !JP.test(v)) return v;
+      const norm = v.normalize('NFKC');
+      if (!fn) {
+        for (const m of norm.match(JP_RUN) ?? []) found.add(m);
+        return v;
+      }
+      return fn(norm);
+    }
+    if (Array.isArray(v)) return v.map((x) => walk(x, key, fn));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k, fn)]));
+    return v;
+  };
+  walk(options);
+  // Whole "JR山手線"-style names read better than piecewise runs, so also send names that start with Latin letters.
+  for (const o of options) for (const l of o.lines ?? []) if (JP.test(l.name)) found.add(l.name.normalize('NFKC'));
+  const missing = [...found].filter((n) => !cache.has(n));
+  if (missing.length) {
+    try {
+      const got = await translate(missing.slice(0, 120));
+      for (const [ja, en] of Object.entries(got)) if (en && !JP.test(en)) cache.set(ja, en);
+      if (cache.size > 5000) cache.clear();
+    } catch {
+      /* keep Japanese if translation fails */
+    }
+  }
+  // Longest names first, so "JR山手線" wins over its "山手線" piece.
+  const keys = [...found].filter((k) => cache.has(k)).sort((a, b) => b.length - a.length);
+  const tr = (s: string) => {
+    for (const k of keys) if (s.includes(k)) s = s.split(k).join(cache.get(k)!);
+    return s;
+  };
+  return walk(options, undefined, tr) as JourneyOption[];
+}
+
 const TRAIN_TYPES = /train|subway|shinkansen|superexpress|rapid|express|local|monorail|tram/;
 
 export function parseNavitime(items: Item[], fromName: string, toName: string): JourneyOption[] {
@@ -104,7 +166,7 @@ export function parseNavitime(items: Item[], fromName: string, toName: string): 
       const line: LineRef = { name: s.line_name ?? s.transport?.name ?? 'Line', color: s.transport?.color ?? '#555555', operator: s.transport?.company?.name };
       lines.push(line);
       const link = s.transport?.links?.[0];
-      const dir = link?.direction || link?.destination?.name;
+      const dir = link?.destination?.name || dirWord(link?.direction);
       const board = st(prev, 'departure');
       const alight = st(next, 'arrival');
 
@@ -118,7 +180,7 @@ export function parseNavitime(items: Item[], fromName: string, toName: string): 
         id: id(),
         kind: isTrain ? 'board' : 'bus',
         title: `Board the ${line.name}${dir ? ` for ${dir}` : ''}`,
-        detail: `${s.transport?.name && s.transport.name !== line.name ? `${s.transport.name}. ` : ''}${s.transport?.getoff ? `Best car for exiting: ${s.transport.getoff}.` : ''}`.trim() || 'Check the destination shown on the train.',
+        detail: `${s.transport?.name && s.transport.name !== line.name ? `${s.transport.name}. ` : ''}${s.transport?.getoff ? `Best car for exiting: ${carPos(s.transport.getoff)}.` : ''}`.trim() || 'Check the destination shown on the train.',
         station: board,
         line,
         platform: V(prev?.start_platform, 'Not provided — check departure boards'),

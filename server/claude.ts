@@ -18,6 +18,8 @@ export interface ClaudeApi {
   chat(messages: { role: 'user' | 'assistant'; content: string }[], context: Record<string, unknown>): Promise<string>;
   vision(b64: string, mediaType: string, mode: 'sign' | 'menu' | 'general'): Promise<{ original: string; translation: string; notes?: string; items?: { ja: string; en: string; price?: string; note?: string }[] }>;
   translate(text: string, target: 'ja' | 'en'): Promise<{ text: string; romaji?: string }>;
+  /** Official English names for Japanese station/line/train-type/exit names (e.g. 渋谷 → Shibuya). */
+  railNames(names: string[]): Promise<Record<string, string>>;
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -131,6 +133,25 @@ export function createClaude(apiKey: string | undefined, model: string): ClaudeA
         { type: 'object', additionalProperties: false, required: ['text', 'romaji'], properties: { text: { type: 'string' }, romaji: { type: 'string' } } },
         1500,
       );
+    },
+
+    async railNames(names) {
+      const r = await structured<{ names: { ja: string; en: string }[] }>(
+        [
+          {
+            type: 'text',
+            text: `These are Japanese railway terms from a live route search: station names, line names, train types, route segments and station exits. Give the English name a tourist would see on official signs in Japan (Hepburn romanisation for places, standard operator English for lines and train types). Examples: 渋谷 → Shibuya; JR山手線 → JR Yamanote Line; 京急本線特急(泉岳寺-羽田空港) → Keikyu Main Line Limited Express (Sengakuji–Haneda Airport); 東口 → East Exit; 各駅停車 → Local. Return one entry per input, with ja copied exactly.\n\n${names.map((n) => `- ${n}`).join('\n')}`,
+          },
+        ],
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['names'],
+          properties: { names: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['ja', 'en'], properties: { ja: { type: 'string' }, en: { type: 'string' } } } } },
+        },
+        4000,
+      );
+      return Object.fromEntries(r.names.filter((n) => n.ja && n.en).map((n) => [n.ja, n.en]));
     },
   };
 }

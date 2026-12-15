@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createClaude } from './claude.js';
-import { navitimeTransit } from './navitime.js';
+import { navitimeTransit, englishNames } from './navitime.js';
 
 const env = (k: string) => (process.env[k] ?? '').trim() || undefined;
 const GOOGLE_KEY = env('GOOGLE_MAPS_API_KEY');
@@ -20,6 +20,7 @@ const NAVITIME_BASE = env('NAVITIME_BASE_URL'); // direct contract, e.g. https:/
 const PORT = Number(env('PORT') ?? 8787);
 const ORIGIN = env('ALLOWED_ORIGIN');
 
+const railNameCache = new Map<string, string>();
 const claude = createClaude(env('ANTHROPIC_API_KEY'), env('ANTHROPIC_MODEL') ?? 'claude-opus-5-5');
 
 const app = express();
@@ -103,8 +104,12 @@ app.post(
     const j = await jfetch<{ status: string; results: { formatted_address: string; geometry: { location: { lat: number; lng: number } }; address_components: { long_name: string; types: string[] }[] }[] }>(u.toString());
     if (j.status !== 'OK' && j.status !== 'ZERO_RESULTS') throw new Error(`Geocoding: ${j.status}`);
     res.json({
-      results: j.results.slice(0, 5).map((r) => ({
-        name: r.address_components.find((c) => c.types.includes('point_of_interest') || c.types.includes('establishment'))?.long_name ?? r.formatted_address.split(',')[0],
+      results: j.results.slice(0, 5).map((r, i) => ({
+        // Geocoding often labels a named place (e.g. a shrine) by its street address; for the top hit
+        // of a name search (no digits typed) show the name the traveller typed, with the address below.
+        name:
+          r.address_components.find((c) => c.types.includes('point_of_interest') || c.types.includes('establishment'))?.long_name ??
+          (i === 0 && !/\d/.test(q) ? q : r.formatted_address.split(',')[0]),
         address: r.formatted_address,
         coord: r.geometry.location,
       })),
@@ -222,7 +227,8 @@ app.post(
     if (!RAPIDAPI_KEY && !NAVITIME_BASE) return void res.status(501).json({ error: 'Transit routing not configured' });
     const { from, to, fromName, toName, order } = req.body ?? {};
     if (!isCoord(from) || !isCoord(to)) return void res.status(400).json({ error: 'Missing coordinates' });
-    const options = await navitimeTransit({ from, to, fromName: String(fromName ?? 'Start'), toName: String(toName ?? 'Destination'), order, rapidApiKey: RAPIDAPI_KEY, baseUrl: NAVITIME_BASE });
+    let options = await navitimeTransit({ from, to, fromName: String(fromName ?? 'Start'), toName: String(toName ?? 'Destination'), order, rapidApiKey: RAPIDAPI_KEY, baseUrl: NAVITIME_BASE });
+    if (claude && !NAVITIME_BASE) options = await englishNames(options, (n) => claude.railNames(n), railNameCache);
     res.json({ options });
   }),
 );

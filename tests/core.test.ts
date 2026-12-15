@@ -140,3 +140,29 @@ describe('loose offline search', () => {
     expect(searchGazetteer('xqzv')).toEqual([]);
   });
 });
+
+describe('NAVITIME English names', () => {
+  it('replaces Japanese names but keeps station ja, and longest names win', async () => {
+    const { englishNames, carPos } = await import('../server/navitime');
+    const opt: any = {
+      label: 'ＪＲ山手線 → 京急本線',
+      lines: [{ name: 'ＪＲ山手線', color: '#80C241' }, { name: '京急本線', color: '#f00' }],
+      steps: [{ title: 'Enter 渋谷', station: { en: '渋谷', ja: '渋谷' } }],
+      sourceNote: 'NAVITIME',
+    };
+    const dict: Record<string, string> = { 'JR山手線': 'JR Yamanote Line', 山手線: 'Yamanote Line', 京急本線: 'Keikyu Main Line', 渋谷: 'Shibuya' };
+    const calls: string[][] = [];
+    const [o] = (await englishNames([opt], async (n) => { calls.push(n); return Object.fromEntries(n.filter((x) => dict[x]).map((x) => [x, dict[x]])); }, new Map())) as any[];
+    expect(o.label).toBe('JR Yamanote Line → Keikyu Main Line');
+    expect(o.lines[0].name).toBe('JR Yamanote Line');
+    expect(o.steps[0].title).toBe('Enter Shibuya');
+    expect(o.steps[0].station).toEqual({ en: 'Shibuya', ja: '渋谷' });
+    expect(calls.length).toBe(1);
+    expect(carPos('前')).toBe('front of the train');
+  });
+  it('keeps Japanese when translation fails', async () => {
+    const { englishNames } = await import('../server/navitime');
+    const [o] = (await englishNames([{ label: '渋谷', lines: [], steps: [] } as any], async () => { throw new Error('x'); }, new Map())) as any[];
+    expect(o.label).toBe('渋谷');
+  });
+});

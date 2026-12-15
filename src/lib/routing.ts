@@ -119,7 +119,7 @@ function taxiOption(from: Place0, to: Place0, straightM: number, drive?: LiveRou
     transfers: { value: 0, verified: true },
     luggageScore: 5,
     stepFree: { value: null, verified: false, note: 'Universal-design (JPN Taxi) cars fit folding wheelchairs; ask for one.' },
-    tags: ['taxi', 'luggage', 'least_walking', 'easiest'],
+    tags: ['taxi', 'luggage', 'least_walking', ...(straightM > 1500 ? ['easiest' as const] : [])],
     steps,
     from: { name: from.name, coord: from.coord },
     to: { name: to.name, coord: to.coord },
@@ -143,7 +143,7 @@ function liveWalkOption(from: Place0, to: Place0, r: LiveRoute): JourneyOption {
     transfers: { value: 0, verified: true },
     luggageScore: r.distanceM < 800 ? 3 : 1,
     stepFree: { value: null, verified: false },
-    tags: ['walking', 'cheapest'],
+    tags: ['walking', 'cheapest', ...(r.distanceM < 700 ? ['easiest' as const] : [])],
     steps: [
       ...r.steps.map((s, i) => ({ id: `w${i}`, kind: 'walk' as const, title: s.text.split('\n')[0], detail: [s.text.split('\n').slice(1).join(' '), s.distanceM ? `${s.distanceM} m` : ''].filter(Boolean).join(' · ') || 'Continue.', distanceM: s.distanceM, coord: r.path?.[Math.min(r.path.length - 1, Math.round(((i + 1) / r.steps.length) * (r.path.length - 1)))] })),
       { id: 'wa', kind: 'arrive' as const, title: `Arrive at ${to.name}`, detail: to.nameJa ? `Look for signs saying ${to.nameJa}.` : 'Check the building name matches your destination.' },
@@ -170,7 +170,7 @@ function walkOption(from: Place0, to: Place0, straightM: number): JourneyOption 
     transfers: { value: 0, verified: true },
     luggageScore: m < 800 ? 3 : 1,
     stepFree: { value: null, verified: false },
-    tags: ['walking', 'cheapest'],
+    tags: ['walking', 'cheapest', ...(m < 700 ? ['easiest' as const] : [])],
     steps: [
       { id: 'w1', kind: 'walk', title: `Walk to ${to.name}`, detail: `It is about ${Math.round(m / 10) * 10} m. Open the map to follow the street route; keep left on busy pavements and cross only at crossings.`, coord: to.coord, distanceM: Math.round(m) },
       { id: 'w2', kind: 'arrive', title: 'You have arrived', detail: to.nameJa ? `Look for signs saying ${to.nameJa}.` : 'Check the building name matches your destination.' },

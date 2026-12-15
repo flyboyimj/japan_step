@@ -251,7 +251,7 @@ export default function Nearby() {
                 {p.photoUrl && <img src={p.photoUrl} alt="" className="mt-2 h-36 w-full rounded-xl object-cover" loading="lazy" />}
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <Btn
-                    onClick={() => nav(`/go?${new URLSearchParams({ lat: p.coord.lat.toFixed(6), lng: p.coord.lng.toFixed(6), name: p.name, ...(p.nameJa ? { ja: p.nameJa } : {}), ...(p.address ? { addr: p.address } : {}) })}`)}
+                    onClick={() => nav(`/go?${new URLSearchParams({ lat: p.coord.lat.toFixed(6), lng: p.coord.lng.toFixed(6), name: p.name, ...(p.nameJa ? { ja: p.nameJa } : {}), ...(p.address ? { addr: p.address } : {}), ...(areaCenter ? { flat: String(areaCenter.coord.lat), flng: String(areaCenter.coord.lng), fname: areaCenter.name } : {}) })}`)}
                     disabled={p.provenance === 'demo'}
                   >
                     Directions

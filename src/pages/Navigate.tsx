@@ -55,6 +55,14 @@ export default function Navigate() {
 
   // Resolve origin: explicit ?from=Station, else current location.
   useEffect(() => {
+    const flat = Number(params.get('flat'));
+    const flng = Number(params.get('flng'));
+    if (params.get('flat') && Number.isFinite(flat) && Number.isFinite(flng)) {
+      manualFrom.current = true;
+      const c = { lat: flat, lng: flng };
+      setFrom({ name: params.get('fname') || 'Starting point', coord: c, station: nearestStation(c), source: 'place' });
+      return;
+    }
     if (!fromParam && manualFrom.current) return;
     if (fromParam) {
       const s = stationByName(fromParam);

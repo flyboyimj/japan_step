@@ -137,7 +137,14 @@ export default function Navigate() {
   // Trains only. If no train route exists (e.g. it's a short walk), fall back to the walking route.
   const ranked = useMemo(() => {
     if (!options) return [];
-    const trains = options.filter((o) => (o.mode === 'transit' || o.mode === 'bus') && o.id !== 'handoff');
+    const seen = new Set<string>();
+    const trains = options.filter((o) => {
+      if ((o.mode !== 'transit' && o.mode !== 'bus') || o.id === 'handoff') return false;
+      const key = `${o.label}|${o.durationMin.value}|${o.fareJpy.value}`; // NAVITIME sometimes repeats a route
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     if (trains.length) return rankOptions(trains, pref).slice(0, 3);
     return options.filter((o) => o.mode === 'walk' || o.id === 'handoff').slice(0, 1);
   }, [options, pref]);

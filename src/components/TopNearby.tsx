@@ -33,7 +33,7 @@ async function load(center: LatLng): Promise<Lists> {
   return lists;
 }
 
-export default function TopNearby({ center, label }: { center: LatLng; label: string }) {
+export default function TopNearby({ center, label, seeAll }: { center: LatLng; label: string; seeAll?: boolean }) {
   const [lists, setLists] = useState<Lists | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -50,13 +50,13 @@ export default function TopNearby({ center, label }: { center: LatLng; label: st
   if (err) return <p className="text-sm opacity-60">Couldn't load top places nearby ({err}).</p>;
   return (
     <>
-      <Row title="🏯 Top attractions" sub={`near ${label}`} cat="attraction" places={lists?.attraction} />
-      <Row title="🍽️ Top restaurants" sub={`near ${label}`} cat="restaurant" places={lists?.restaurant} />
+      <Row title="🏯 Top attractions" sub={`near ${label}`} cat="attraction" places={lists?.attraction} center={seeAll ? { coord: center, name: label } : undefined} />
+      <Row title="🍽️ Top restaurants" sub={`near ${label}`} cat="restaurant" places={lists?.restaurant} center={seeAll ? { coord: center, name: label } : undefined} />
     </>
   );
 }
 
-function Row({ title, sub, cat, places }: { title: string; sub: string; cat: string; places?: Place[] }) {
+function Row({ title, sub, cat, places, center }: { title: string; sub: string; cat: string; places?: Place[]; center?: { coord: LatLng; name: string } }) {
   const nav = useNavigate();
   return (
     <section>
@@ -65,9 +65,21 @@ function Row({ title, sub, cat, places }: { title: string; sub: string; cat: str
           <h2 className="text-lg font-bold leading-tight">{title}</h2>
           <p className="text-xs opacity-60">{sub} · ranked by rating and reviews</p>
         </div>
-        <button onClick={() => nav(`/nearby/${cat}`)} className="text-sm font-semibold text-hinomaru">
-          See all
-        </button>
+        {center && (
+          <button
+            onClick={() => {
+              try {
+                sessionStorage.setItem('js:nearbyStart', JSON.stringify(center)); // Nearby lists around the destination
+              } catch {
+                /* ignore */
+              }
+              nav(`/nearby/${cat}`);
+            }}
+            className="text-sm font-semibold text-hinomaru"
+          >
+            See all
+          </button>
+        )}
       </div>
       <div className="-mx-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1">
         {!places &&

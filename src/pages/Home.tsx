@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import SearchBox from '../components/SearchBox';
 import { SHORTCUTS } from '../components/shortcuts';
 import { Card, Notice } from '../components/ui';
-import { useLocation, nearestCity, isInJapan, fmtDistance, lastKnownLocation } from '../lib/geo';
-import TopNearby from '../components/TopNearby';
+import { useLocation, nearestCity, isInJapan, fmtDistance } from '../lib/geo';
 import { useSettings } from '../lib/settings';
 import { useStored } from '../lib/storage';
 import type { JourneyOption } from '../lib/types';
@@ -32,12 +31,7 @@ export default function Home() {
   const jpDate = now.toLocaleDateString('en-US', { timeZone: 'Asia/Tokyo', weekday: 'short', month: 'short', day: 'numeric' });
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const city = state.status === 'ok' ? nearestCity(state.coord) : null;
-  // Top places near you need your location, so ask for it here (once per visit).
-  useEffect(() => {
-    if (state.status === 'idle') request();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const here = state.status === 'ok' ? state.coord : lastKnownLocation()?.coord;
-  const topCenter = here && isInJapan(here) ? here : null;
+
 
   return (
     <div className="space-y-5 px-4 pt-4">
@@ -90,11 +84,6 @@ export default function Home() {
           <p className="text-lg font-bold">→ {active.to.name}</p>
           <p className="text-sm">{active.label} · tap to continue</p>
         </Card>
-      )}
-
-      {status?.places && topCenter && <TopNearby center={topCenter} label={state.status === 'ok' ? 'you' : 'your last location'} />}
-      {status?.places && here && !topCenter && (
-        <Notice tone="info">Top attractions and restaurants will appear here once you're in Japan.</Notice>
       )}
 
       {status && !status.online && (

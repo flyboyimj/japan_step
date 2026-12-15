@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SearchBox from '../components/SearchBox';
 import RouteTimeline from '../components/RouteTimeline';
+import TopNearby from '../components/TopNearby';
 import { Btn, Card, LineChip, Notice, PageHeader, ProvenanceBadge, ShowCard, Sheet, usd, yen } from '../components/ui';
 import { useLocation, fmtDistance, lastKnownLocation, googleMapsDirectionsUrl, googleMapsSearchUrl, parseMapsLink } from '../lib/geo';
 import { planJourney, resolveDestination, type Place0 } from '../lib/routing';
@@ -346,6 +347,11 @@ export default function Navigate() {
                 )}
               </Card>
             ))}
+            {dest?.coord && status?.places && (
+              <div className="space-y-4 border-t border-washi-200 pt-4 dark:border-sumi-700">
+                <TopNearby center={dest.coord} label={dest.name} seeAll />
+              </div>
+            )}
             <p className="text-center text-xs text-sumi/50 dark:text-washi/50">
               Fares shown in yen and US dollars ({fx.stale ? 'saved rate' : 'today\'s rate'} ¥{fx.rate.toFixed(1)} = $1).
             </p>

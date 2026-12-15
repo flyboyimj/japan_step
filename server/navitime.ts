@@ -76,7 +76,7 @@ function dirWord(d?: string): string | undefined {
 // 7番出口 → Exit 7, A3出口 → Exit A3, 東口 → East Exit (others are translated later).
 export function exitName(g: string): string {
   const t = g.normalize('NFKC').trim();
-  const re = /([A-Za-z]?\d+[A-Za-z]?|[A-Za-z]\d*)\s*番?\s*(?:出口|出入口)/g;
+  const re = /([A-Za-z]?\d+[A-Za-z]?|[A-Za-z]\d*)\s*番?\s*(?:出入口|出口|口)/g;
   if (re.test(t)) return t.replace(re, ' Exit $1 ').replace(/\s+/g, ' ').trim();
   const dirs: Record<string, string> = { 東口: 'East Exit', 西口: 'West Exit', 南口: 'South Exit', 北口: 'North Exit', 中央口: 'Central Exit', 改札口: 'Ticket Gate' };
   return dirs[t] ?? t;

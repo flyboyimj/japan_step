@@ -188,6 +188,8 @@ describe('NAVITIME wording', () => {
     expect(exitName('豊洲駅7番出口')).toBe('豊洲駅 Exit 7');
     expect(exitName('1A出口')).toBe('Exit 1A');
     expect(exitName('A出口')).toBe('Exit A');
+    expect(exitName('7番口')).toBe('Exit 7');
+    expect(exitName('1A口')).toBe('Exit 1A');
     expect(carPos('6')).toBe('car 6');
   });
 });

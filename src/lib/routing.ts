@@ -14,8 +14,11 @@ export interface Place0 {
   nameJa?: string;
   coord?: LatLng;
   station?: StationInfo; // nearest/matching known station
-  source: 'gazetteer' | 'geocode' | 'link' | 'coords' | 'saved' | 'location';
+  source: 'gazetteer' | 'geocode' | 'place' | 'link' | 'coords' | 'saved' | 'location';
+  address?: string;
 }
+
+const TOKYO: LatLng = { lat: 35.681, lng: 139.767 };
 
 export async function resolveDestination(input: string, near?: LatLng): Promise<{ results: Place0[]; message?: string }> {
   const q = input.trim();
@@ -45,22 +48,36 @@ export async function resolveDestination(input: string, near?: LatLng): Promise<
   );
 
   const status = await getStatus();
-  if (status.geocode) {
+  const live: Place0[] = [];
+  const near1 = (c: LatLng) => results.some((r) => r.coord && haversineM(r.coord, c) < 150) || live.some((r) => r.coord && haversineM(r.coord, c) < 150);
+  // Named places (shops, restaurants, hotels, sights) anywhere in Japan, via Google Places text search.
+  if (status.places) {
+    try {
+      const p = await api.places('search', near ?? TOKYO, q);
+      for (const r of p.places.slice(0, 6)) if (!near1(r.coord)) live.push({ name: r.name, nameJa: r.nameJa, coord: r.coord, address: r.address, station: nearestStation(r.coord), source: 'place' });
+    } catch {
+      /* fall through */
+    }
+  }
+  // Addresses (and anything Places missed) via geocoding.
+  if (status.geocode && (live.length === 0 || /\d/.test(q))) {
     try {
       const g = await api.geocode(q, near);
-      for (const r of g.results) results.push({ name: r.name || r.address, coord: r.coord, station: nearestStation(r.coord), source: 'geocode' });
+      for (const r of g.results) if (!near1(r.coord)) live.push({ name: r.name || r.address, coord: r.coord, address: r.address, station: nearestStation(r.coord), source: 'geocode' });
     } catch {
       /* fall through to offline results */
     }
   }
-  if (!results.length)
+  // Exact offline matches (stations, landmarks) first, then live results.
+  const all = [...results, ...live];
+  if (!all.length)
     return {
       results: [],
-      message: status.geocode
-        ? 'No matching place found. Try a station name, landmark or full address.'
-        : `"${q}" isn't in JapanStep's offline list yet. Open it in Google Maps for live directions, or try a nearby station name.`,
+      message: status.places || status.geocode
+        ? `Couldn't find "${q}". Try adding the area (e.g. "${q} Shinjuku"), a station name, or the full address.`
+        : `"${q}" isn't in JapanStep's offline list, and live search needs a connection. Try a nearby station name.`,
     };
-  return { results };
+  return { results: all.slice(0, 8) };
 }
 
 /** Tokyo-style taxi meter estimate (23 wards): ¥500 first 1.096 km, then ¥100 / 255 m. */
@@ -71,8 +88,13 @@ export function estimateTaxi(straightM: number) {
   return { fare: Math.round(fare / 10) * 10, min, roadM };
 }
 
-function taxiOption(from: Place0, to: Place0, straightM: number): JourneyOption {
+function taxiOption(from: Place0, to: Place0, straightM: number, drive?: LiveRoute | null): JourneyOption {
   const t = estimateTaxi(straightM);
+  if (drive) {
+    const roadM = drive.distanceM;
+    t.fare = Math.round((roadM <= 1096 ? 500 : 500 + Math.ceil((roadM - 1096) / 255) * 100) / 10) * 10;
+    t.min = drive.durationMin + 2;
+  }
   const steps: JourneyStep[] = [
     { id: 't1', kind: 'taxi', title: 'Find a taxi stand or hail a taxi', detail: 'A red light/sign "空車" in the windscreen means the taxi is free. At stations, use the taxi rank (タクシー乗り場). The rear left door opens automatically — don\'t touch it.', signs: [{ en: 'Taxi stand', ja: 'タクシー乗り場' }, { en: 'Vacant', ja: '空車' }] },
     { id: 't2', kind: 'taxi', title: 'Show the driver your destination in Japanese', detail: `Tap "Show driver" to display the address full-screen. Destination: ${to.name}${to.nameJa ? ` (${to.nameJa})` : ''}.`, phrase: { en: `Please take me to ${to.name}.`, ja: `${to.nameJa ?? to.name}までお願いします。`, romaji: `${to.nameJa ? '' : to.name + ' '}made onegai shimasu.` } },
@@ -84,16 +106,47 @@ function taxiOption(from: Place0, to: Place0, straightM: number): JourneyOption 
     label: 'Taxi',
     summary: 'Door to door. Show the driver the Japanese address.',
     provenance: 'estimate',
-    sourceNote: 'Fare and time are app estimates (Tokyo meter rates, straight-line × 1.35). Tolls, night surcharge (22:00–05:00, +20%) and traffic are not included.',
+    sourceNote: drive
+      ? 'Time is the live driving time from Google; fare is estimated from that road distance at Tokyo meter rates. Tolls and the night surcharge (22:00–05:00, +20%) are not included.'
+      : 'Fare and time are app estimates (Tokyo meter rates, straight-line × 1.35). Tolls, night surcharge (22:00–05:00, +20%) and traffic are not included.',
     mode: 'taxi',
-    durationMin: { value: t.min, verified: false },
+    durationMin: { value: t.min, verified: !!drive },
     fareJpy: { value: t.fare, verified: false, note: 'Estimate' },
+    path: drive?.path,
     walkM: { value: 0, verified: false },
     transfers: { value: 0, verified: true },
     luggageScore: 5,
     stepFree: { value: null, verified: false, note: 'Universal-design (JPN Taxi) cars fit folding wheelchairs; ask for one.' },
     tags: ['taxi', 'luggage', 'least_walking', 'easiest'],
     steps,
+    from: { name: from.name, coord: from.coord },
+    to: { name: to.name, coord: to.coord },
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+type LiveRoute = { durationMin: number; distanceM: number; steps: { text: string; distanceM: number }[]; path?: LatLng[] };
+
+function liveWalkOption(from: Place0, to: Place0, r: LiveRoute): JourneyOption {
+  return {
+    id: 'walk',
+    label: 'Walk',
+    summary: `${r.durationMin} min on foot, ${r.distanceM >= 1000 ? `${(r.distanceM / 1000).toFixed(1)} km` : `${r.distanceM} m`}.`,
+    provenance: 'live',
+    sourceNote: 'Walking route from Google Maps data, shown in JapanStep.',
+    mode: 'walk',
+    durationMin: { value: r.durationMin, verified: true },
+    fareJpy: { value: 0, verified: true },
+    walkM: { value: r.distanceM, verified: true },
+    transfers: { value: 0, verified: true },
+    luggageScore: r.distanceM < 800 ? 3 : 1,
+    stepFree: { value: null, verified: false },
+    tags: ['walking', 'cheapest'],
+    steps: [
+      ...r.steps.map((s, i) => ({ id: `w${i}`, kind: 'walk' as const, title: s.text.split('\n')[0], detail: [s.text.split('\n').slice(1).join(' '), s.distanceM ? `${s.distanceM} m` : ''].filter(Boolean).join(' · ') || 'Continue.', distanceM: s.distanceM, coord: r.path?.[Math.min(r.path.length - 1, Math.round(((i + 1) / r.steps.length) * (r.path.length - 1)))] })),
+      { id: 'wa', kind: 'arrive' as const, title: `Arrive at ${to.name}`, detail: to.nameJa ? `Look for signs saying ${to.nameJa}.` : 'Check the building name matches your destination.' },
+    ],
+    path: r.path,
     from: { name: from.name, coord: from.coord },
     to: { name: to.name, coord: to.coord },
     fetchedAt: new Date().toISOString(),
@@ -184,10 +237,22 @@ export async function planJourney(from: Place0, to: Place0, opts: { luggage?: bo
   }
 
   const straight = from.coord && to.coord ? haversineM(from.coord, to.coord) : null;
-  if (straight != null) {
-    if (straight < 3000) options.push(walkOption(from, to, straight));
-    if (straight < 80000) options.push(taxiOption(from, to, straight));
-    if (!options.some((o) => o.mode === 'transit' || o.mode === 'bus') && straight > 600) options.unshift(handoffOption(from, to));
+  if (straight != null && from.coord && to.coord) {
+    const [walk, drive] = status.routes
+      ? await Promise.all([
+          straight < 3000 ? api.walkDrive(from.coord, to.coord, 'WALK').catch(() => null) : Promise.resolve(null),
+          straight < 80000 ? api.walkDrive(from.coord, to.coord, 'DRIVE').catch(() => null) : Promise.resolve(null),
+        ])
+      : [null, null];
+    if (walk) options.push(liveWalkOption(from, to, walk));
+    else if (straight < 3000) options.push(walkOption(from, to, straight));
+    if (straight < 80000) options.push(taxiOption(from, to, straight, drive));
+    const hasTransit = options.some((o) => o.mode === 'transit' || o.mode === 'bus');
+    // Only hand off to another app when live train routing isn't set up at all.
+    if (!hasTransit && straight > 600) {
+      if (!status.transit) options.unshift(handoffOption(from, to));
+      else notices.push(straight < 1500 ? 'It is close enough that walking or a taxi is quickest.' : 'No train route was found for this trip right now. Walking or a taxi is shown instead; try again in a moment.');
+    }
   }
   if (opts.luggage) options.sort((a, b) => b.luggageScore - a.luggageScore);
   return { options, notices };

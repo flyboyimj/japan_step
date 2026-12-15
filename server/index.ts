@@ -198,11 +198,11 @@ app.post(
     if (!GOOGLE_KEY) return void res.status(501).json({ error: 'Routes not configured' });
     const { from, to, mode } = req.body ?? {};
     if (!isCoord(from) || !isCoord(to)) return void res.status(400).json({ error: 'Missing coordinates' });
-    const j = await jfetch<{ routes?: { duration: string; distanceMeters: number; legs: { steps: { distanceMeters: number; navigationInstruction?: { instructions: string } }[] }[] }[] }>(
+    const j = await jfetch<{ routes?: { duration: string; distanceMeters: number; polyline?: { encodedPolyline?: string }; legs: { steps: { distanceMeters: number; navigationInstruction?: { instructions: string } }[] }[] }[] }>(
       'https://routes.googleapis.com/directions/v2:computeRoutes',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GOOGLE_KEY, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction' },
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GOOGLE_KEY, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction' },
         body: JSON.stringify({
           origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
           destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
@@ -216,9 +216,31 @@ app.post(
     if (!r) return void res.status(404).json({ error: 'No route found' });
     let steps = r.legs.flatMap((l) => l.steps).filter((s) => s.navigationInstruction).map((s) => ({ text: s.navigationInstruction!.instructions, distanceM: s.distanceMeters }));
     if (claude) steps = await toEnglish(steps, (n) => claude.englishNames(n), nameCache);
-    res.json({ durationMin: Math.round(parseInt(r.duration) / 60), distanceM: r.distanceMeters, steps });
+    res.json({ durationMin: Math.round(parseInt(r.duration) / 60), distanceM: r.distanceMeters, steps, path: r.polyline?.encodedPolyline ? decodePolyline(r.polyline.encodedPolyline) : undefined });
   }),
 );
+
+/** Google encoded polyline → coordinates (thinned to at most ~300 points). */
+function decodePolyline(enc: string): { lat: number; lng: number }[] {
+  const pts: { lat: number; lng: number }[] = [];
+  let i = 0, lat = 0, lng = 0;
+  while (i < enc.length) {
+    for (const which of [0, 1]) {
+      let b, shift = 0, result = 0;
+      do {
+        b = enc.charCodeAt(i++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      const d = result & 1 ? ~(result >> 1) : result >> 1;
+      if (which === 0) lat += d;
+      else lng += d;
+    }
+    pts.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  const step = Math.ceil(pts.length / 300);
+  return step > 1 ? pts.filter((_, k) => k % step === 0 || k === pts.length - 1) : pts;
+}
 
 // ---------------------------------------------------------------- transit (NAVITIME)
 app.post(

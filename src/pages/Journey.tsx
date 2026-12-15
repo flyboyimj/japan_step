@@ -6,7 +6,7 @@ import { useStored } from '../lib/storage';
 import type { JourneyOption, JourneyStep } from '../lib/types';
 import { speak, stopSpeaking, vibrate, canSpeak } from '../lib/speech';
 import { useSettings } from '../lib/settings';
-import { useLocation, googleMapsDirectionsUrl } from '../lib/geo';
+import { useLocation } from '../lib/geo';
 import { ETIQUETTE, MONEY_GUIDES } from '../data/guides';
 
 const KIND_ICON: Record<string, string> = {
@@ -264,16 +264,20 @@ export default function Journey() {
                 ...(mapCoord !== journey.to.coord && mapCoord !== journey.from.coord ? [{ id: 'step', coord: mapCoord, label: step.title, color: '#2563eb', short: String(idx + 1) }] : []),
                 ...(journey.to.coord ? [{ id: 'to', coord: journey.to.coord, label: journey.to.name, short: 'B' }] : []),
               ]}
-              path={journey.from.coord && journey.to.coord ? [journey.from.coord, journey.to.coord] : undefined}
+              path={journey.path ?? (journey.from.coord && journey.to.coord ? [journey.from.coord, journey.to.coord] : undefined)}
+              dashed={!journey.path}
             />
-            <p className="mt-2 text-xs text-sumi/60 dark:text-washi/60">Dashed line is a straight line between start and end, not the actual track or street route.</p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Btn variant="secondary" onClick={() => loc.request()}>
+            <p className="mt-2 text-xs text-sumi/60 dark:text-washi/60">
+              {journey.path
+                ? journey.mode === 'transit'
+                  ? 'Red line joins the stations on your route (not the exact track).'
+                  : 'Red line is the street route.'
+                : 'Dashed line is a straight line between start and end, not the actual street route.'}
+            </p>
+            <div className="mt-3">
+              <Btn variant="secondary" className="w-full" onClick={() => loc.request()}>
                 📍 Where am I?
               </Btn>
-              <a href={googleMapsDirectionsUrl({ name: journey.to.name, coord: journey.to.coord }, journey.mode === 'walk' ? 'walking' : 'transit')} target="_blank" rel="noreferrer" className="flex min-h-[52px] items-center justify-center rounded-2xl bg-sumi px-3 text-center font-semibold text-white dark:bg-washi dark:text-sumi">
-                Google Maps ↗
-              </a>
             </div>
           </>
         ) : (

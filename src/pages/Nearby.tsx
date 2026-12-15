@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Btn, Card, Empty, Notice, PageHeader, ProvenanceBadge } from '../components/ui';
+import { Btn, Card, Empty, Notice, PageHeader, ProvenanceBadge, ShowCard } from '../components/ui';
 import MapView from '../components/MapView';
 import { CATEGORIES, categoryById, demoPlaces } from '../data/places';
 import { api, getStatus } from '../lib/api';
@@ -16,10 +16,13 @@ export default function Nearby() {
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState<null | { ja: string; en: string; sub?: string }>(null);
+  const [area, setArea] = useState('');
+  const [areaCenter, setAreaCenter] = useState<LatLng | null>(null);
 
   const here: LatLng | null = state.status === 'ok' ? state.coord : null;
   const fallback = !here ? lastKnownLocation()?.coord ?? null : null;
-  const center = here ?? fallback;
+  const center = here ?? areaCenter ?? fallback;
 
   useEffect(() => {
     if (state.status === 'idle') request();
@@ -85,9 +88,23 @@ export default function Nearby() {
             </Empty>
             <div className="grid gap-2">
               <Btn onClick={request}>📍 Use my location</Btn>
-              <a className="rounded-2xl bg-washi-100 dark:bg-sumi-700 px-4 py-3 text-center font-semibold" href={googleMapsSearchUrl(category.query ?? category.label + ' near me')} target="_blank" rel="noreferrer">
-                Search Google Maps ↗
-              </a>
+              <form
+                className="flex gap-2"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!area.trim()) return;
+                  try {
+                    const g = await api.geocode(area.trim());
+                    if (g.results[0]) setAreaCenter(g.results[0].coord);
+                    else setNotice(`Couldn't find "${area}". Try a station or district name.`);
+                  } catch {
+                    setNotice('Area search needs a connection.');
+                  }
+                }}
+              >
+                <input value={area} onChange={(e) => setArea(e.target.value)} placeholder="Or type an area, e.g. Shinjuku" className="min-h-[52px] flex-1 rounded-2xl border border-washi-300 dark:border-sumi-600 bg-white dark:bg-sumi-800 px-4" />
+                <Btn type="submit" variant="secondary">Search</Btn>
+              </form>
             </div>
           </div>
         )}
@@ -102,7 +119,7 @@ export default function Nearby() {
                 markers={places.map((p, i) => ({ id: p.id, coord: p.coord, label: p.name, short: String(i + 1), color: p.provenance === 'demo' ? '#a21caf' : '#BC002D' }))}
               />
             ) : null}
-            {places.length === 0 && <Empty icon="🔍" title="Nothing found nearby">Try another category or search Google Maps.</Empty>}
+            {places.length === 0 && <Empty icon="🔍" title="Nothing found nearby">Try another category, or search by name in Navigate.</Empty>}
             {places.map((p, i) => (
               <Card key={p.id}>
                 <div className="flex items-start justify-between gap-2">
@@ -139,19 +156,20 @@ export default function Nearby() {
                 {p.photoUrl && <img src={p.photoUrl} alt="" className="mt-2 h-36 w-full rounded-xl object-cover" loading="lazy" />}
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <Btn
-                    onClick={() => nav(`/go?q=${encodeURIComponent(`${p.coord.lat.toFixed(6)},${p.coord.lng.toFixed(6)}`)}`)}
+                    onClick={() => nav(`/go?${new URLSearchParams({ lat: p.coord.lat.toFixed(6), lng: p.coord.lng.toFixed(6), name: p.name, ...(p.nameJa ? { ja: p.nameJa } : {}), ...(p.address ? { addr: p.address } : {}) })}`)}
                     disabled={p.provenance === 'demo'}
                   >
                     Directions
                   </Btn>
-                  <a
-                    href={p.mapsUrl ?? googleMapsSearchUrl(p.provenance === 'demo' ? category.query ?? category.label : p.name, p.coord)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex min-h-[52px] items-center justify-center rounded-2xl bg-washi-100 dark:bg-sumi-700 px-3 text-center text-sm font-semibold"
-                  >
-                    {p.provenance === 'demo' ? 'Real results in Google Maps ↗' : 'Google Maps ↗'}
-                  </a>
+                  {p.provenance === 'demo' ? (
+                    <a href={googleMapsSearchUrl(category.query ?? category.label, p.coord)} target="_blank" rel="noreferrer" className="flex min-h-[52px] items-center justify-center rounded-2xl bg-washi-100 dark:bg-sumi-700 px-3 text-center text-sm font-semibold">
+                      Real results in Google Maps ↗
+                    </a>
+                  ) : (
+                    <Btn variant="secondary" onClick={() => setShow({ ja: p.nameJa ?? p.name, en: p.name, sub: p.addressJa ?? p.address })}>
+                      🪧 Show staff
+                    </Btn>
+                  )}
                 </div>
                 {p.provenance === 'demo' && <p className="mt-1 text-xs opacity-60">Directions are disabled for demo places.</p>}
               </Card>
@@ -159,6 +177,7 @@ export default function Nearby() {
           </>
         )}
       </div>
+      {show && <ShowCard ja={show.ja} en={show.en} sub={show.sub} onClose={() => setShow(null)} />}
     </div>
   );
 }

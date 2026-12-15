@@ -99,6 +99,8 @@ export interface JourneyOption {
   from: { name: string; coord?: LatLng };
   to: { name: string; coord?: LatLng };
   externalLinks?: { label: string; url: string }[];
+  /** Real street route or station-to-station line for the map, when known. */
+  path?: LatLng[];
   fetchedAt: string; // ISO
 }
 

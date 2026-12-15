@@ -8,7 +8,7 @@ import { rankOptions } from '../data/journeys';
 import { STATIONS, nearestStation, stationByName } from '../data/stations';
 import type { Accommodation, JourneyOption, RoutePreference } from '../lib/types';
 import { useStored } from '../lib/storage';
-import { useFx } from '../lib/hooks';
+import { useFx, useApiStatus } from '../lib/hooks';
 import { useSettings } from '../lib/settings';
 
 const PREFS: { id: RoutePreference; label: string; icon: string }[] = [
@@ -27,6 +27,8 @@ export default function Navigate() {
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
   const fx = useFx();
+  const status = useApiStatus();
+  const live = !!(status?.places || status?.geocode);
   const { settings } = useSettings();
   const loc = useLocation();
   const [hotels] = useStored<Accommodation[]>('hotels', []);
@@ -73,6 +75,13 @@ export default function Navigate() {
     setMessage(null);
     const hotelId = params.get('hotel');
     const toStation = params.get('to');
+    const lat = Number(params.get('lat'));
+    const lng = Number(params.get('lng'));
+    if (params.get('lat') && Number.isFinite(lat) && Number.isFinite(lng)) {
+      const coord = { lat, lng };
+      setDest({ name: params.get('name') || 'Selected place', nameJa: params.get('ja') || undefined, address: params.get('addr') || undefined, coord, station: nearestStation(coord), source: 'place' });
+      return;
+    }
     if (hotelId) {
       const h = hotels.find((x) => x.id === hotelId);
       if (h) {
@@ -101,7 +110,7 @@ export default function Navigate() {
     return () => {
       alive = false;
     };
-  }, [q, params.get('hotel'), params.get('to'), hotels.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, params.get('hotel'), params.get('to'), params.get('lat'), params.get('lng'), hotels.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Plan once both ends are known.
   useEffect(() => {
@@ -164,15 +173,18 @@ export default function Navigate() {
             <p className="text-xs font-bold uppercase text-sumi/50 dark:text-washi/50">To</p>
             <p className="text-lg font-bold">{dest.name}</p>
             {dest.nameJa && <p className="font-jp text-sumi/70 dark:text-washi/70">{dest.nameJa}</p>}
+            {dest.address && <p className="text-xs text-sumi/60 dark:text-washi/60">{dest.address}</p>}
             <div className="mt-2 flex flex-wrap gap-2">
               {dest.nameJa && (
                 <Btn variant="secondary" className="!min-h-[44px] text-sm" onClick={() => setShow({ ja: dest.nameJa!, en: dest.name })}>
                   🪧 Show in Japanese
                 </Btn>
               )}
-              <a className="inline-flex min-h-[44px] items-center rounded-2xl bg-washi-100 dark:bg-sumi-700 px-4 text-sm font-semibold" href={googleMapsDirectionsUrl({ name: dest.name, coord: dest.coord }, 'transit', from?.coord)} target="_blank" rel="noreferrer">
-                Open in Google Maps ↗
-              </a>
+              {candidates && candidates.length > 1 && (
+                <Btn variant="secondary" className="!min-h-[44px] text-sm" onClick={() => { setDest(null); setOptions(null); }}>
+                  ↩︎ Pick a different match
+                </Btn>
+              )}
             </div>
           </Card>
         )}
@@ -183,7 +195,7 @@ export default function Navigate() {
           </Btn>
         )}
         {message && <Notice tone="warn">{message}</Notice>}
-        {q && !dest && !busy && candidates && candidates.length === 0 && !parseMapsLink(q)?.shortLink && (
+        {q && !dest && !busy && candidates && candidates.length === 0 && !live && !parseMapsLink(q)?.shortLink && (
           <div className="grid gap-2">
             <a
               href={googleMapsDirectionsUrl({ name: q }, 'transit', from?.coord)}
@@ -206,8 +218,9 @@ export default function Navigate() {
             {candidates.map((c, i) => (
               <Card key={i} onClick={() => setDest(c)}>
                 <p className="font-bold">{c.name}</p>
-                <p className="text-sm text-sumi/60 dark:text-washi/60">
-                  {c.nameJa ?? ''} {c.source === 'geocode' ? '· address search' : '· offline gazetteer'}
+                {c.nameJa && <p className="font-jp text-sm text-sumi/70 dark:text-washi/70">{c.nameJa}</p>}
+                <p className="text-xs text-sumi/60 dark:text-washi/60">
+                  {c.address ?? (c.station ? `Near ${c.station.en} Station` : '')} {c.source === 'gazetteer' ? '· built-in list' : '· live search'}
                 </p>
               </Card>
             ))}

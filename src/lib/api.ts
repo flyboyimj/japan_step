@@ -82,7 +82,7 @@ export const api = {
     req<{ options: JourneyOption[] }>('/api/transit', { method: 'POST', body: JSON.stringify({ from, to, ...opts }), timeoutMs: 25000 }),
 
   walkDrive: (from: LatLng, to: LatLng, mode: 'WALK' | 'DRIVE') =>
-    req<{ durationMin: number; distanceM: number; steps: { text: string; distanceM: number }[] }>('/api/route', {
+    req<{ durationMin: number; distanceM: number; steps: { text: string; distanceM: number }[]; path?: LatLng[] }>('/api/route', {
       method: 'POST',
       body: JSON.stringify({ from, to, mode }),
     }),

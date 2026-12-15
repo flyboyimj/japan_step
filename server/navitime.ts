@@ -164,6 +164,10 @@ export function parseNavitime(items: Item[], fromName: string, toName: string): 
     }
     steps.push({ id: id(), kind: 'arrive', title: `Arrive at ${toName}`, detail: 'You have arrived.' });
 
+    const path = steps
+      .flatMap((s) => [s.station?.coord, s.coord, s.toStation?.coord])
+      .filter((c): c is { lat: number; lng: number } => !!c)
+      .filter((c, k, a) => k === 0 || c.lat !== a[k - 1].lat || c.lng !== a[k - 1].lng);
     const sm = it.summary?.move ?? {};
     const fare = sm.fare?.unit_48 ?? sm.fare?.unit_0; // unit_0 = ordinary ticket fare; unit_48 is treated as the IC-card fare when present (confirm against your NAVITIME contract docs)
     return {
@@ -182,6 +186,7 @@ export function parseNavitime(items: Item[], fromName: string, toName: string): 
       tags: [],
       steps,
       lines,
+      path: path.length > 1 ? path : undefined,
       from: { name: fromName },
       to: { name: toName },
       fetchedAt: new Date().toISOString(),

@@ -32,7 +32,7 @@ function Fit({ points }: { points: LatLng[] }) {
   return null;
 }
 
-export default function MapView({ markers, me, path, height = 320 }: { markers: MapMarker[]; me?: LatLng; path?: LatLng[]; height?: number }) {
+export default function MapView({ markers, me, path, height = 320, dashed = true }: { markers: MapMarker[]; me?: LatLng; path?: LatLng[]; height?: number; dashed?: boolean }) {
   const [tileErr, setTileErr] = useState(0);
   const pts = [...markers.map((m) => m.coord), ...(me ? [me] : [])];
   const center = pts[0] ?? { lat: 35.6812, lng: 139.7671 };
@@ -45,7 +45,7 @@ export default function MapView({ markers, me, path, height = 320 }: { markers: 
           eventHandlers={{ tileerror: () => setTileErr((n) => n + 1) }}
         />
         <Fit points={pts} />
-        {path && path.length > 1 && <Polyline positions={path.map((p) => [p.lat, p.lng])} pathOptions={{ color: '#BC002D', weight: 5, opacity: 0.8, dashArray: '8 8' }} />}
+        {path && path.length > 1 && <Polyline positions={path.map((p) => [p.lat, p.lng])} pathOptions={{ color: '#BC002D', weight: 5, opacity: 0.8, dashArray: dashed ? '8 8' : undefined }} />}
         {me && <CircleMarker center={[me.lat, me.lng]} radius={9} pathOptions={{ color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }} />}
         {markers.map((m) => (
           <Marker key={m.id} position={[m.coord.lat, m.coord.lng]} icon={pin(m.color ?? '#BC002D', m.short)} eventHandlers={m.onClick ? { click: m.onClick } : undefined}>

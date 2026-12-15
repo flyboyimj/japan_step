@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SearchBox from '../components/SearchBox';
 import { Btn, Card, LineChip, Notice, PageHeader, ProvenanceBadge, ShowCard, Sheet, usd, yen } from '../components/ui';
@@ -43,6 +43,10 @@ export default function Navigate() {
   const [dest, setDest] = useState<Place0 | null>(null);
   const [from, setFrom] = useState<Place0 | null>(null);
   const [pickFrom, setPickFrom] = useState(false);
+  const [fromText, setFromText] = useState('');
+  const manualFrom = useRef(false);
+  const [fromMatches, setFromMatches] = useState<Place0[] | null>(null);
+  const [fromMsg, setFromMsg] = useState<string | null>(null);
   const [pref, setPref] = useState<RoutePreference>(settings.luggageDefault ? 'luggage' : 'easiest');
   const [options, setOptions] = useState<JourneyOption[] | null>(null);
   const [notices, setNotices] = useState<string[]>([]);
@@ -51,6 +55,7 @@ export default function Navigate() {
 
   // Resolve origin: explicit ?from=Station, else current location.
   useEffect(() => {
+    if (!fromParam && manualFrom.current) return;
     if (fromParam) {
       const s = stationByName(fromParam);
       if (s) setFrom({ name: `${s.en} Station`, nameJa: `${s.ja}駅`, coord: s.coord, station: s, source: 'gazetteer' });
@@ -318,15 +323,70 @@ export default function Navigate() {
 
       <Sheet open={pickFrom} onClose={() => setPickFrom(false)} title="Starting point">
         <div className="space-y-2">
+          <form
+            className="flex gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!fromText.trim()) return;
+              setFromMsg('Searching…');
+              setFromMatches(null);
+              const r = await resolveDestination(fromText.trim(), from?.coord ?? dest?.coord);
+              const ok = r.results.filter((x) => x.coord);
+              setFromMsg(ok.length ? null : r.message ?? `Couldn't find "${fromText}".`);
+              const choose = (c: Place0) => {
+                setParams((p) => {
+                  p.delete('from');
+                  return p;
+                });
+                manualFrom.current = true;
+                setFrom(c);
+                setFromMatches(null);
+                setPickFrom(false);
+              };
+              if (ok.length === 1) choose(ok[0]);
+              else setFromMatches(ok);
+            }}
+          >
+            <input
+              aria-label="Type a starting place"
+              value={fromText}
+              onChange={(e) => setFromText(e.target.value)}
+              placeholder="Type a hotel, station, area or address"
+              className="min-h-[52px] min-w-0 flex-1 rounded-2xl border border-washi-300 dark:border-sumi-600 bg-white dark:bg-sumi-800 px-4"
+            />
+            <Btn type="submit">Go</Btn>
+          </form>
+          {fromMsg && <p className="text-sm opacity-70">{fromMsg}</p>}
+          {fromMatches?.map((c, k) => (
+            <button
+              key={k}
+              onClick={() => {
+                setParams((p) => {
+                  p.delete('from');
+                  return p;
+                });
+                manualFrom.current = true;
+                setFrom(c);
+                setFromMatches(null);
+                setPickFrom(false);
+              }}
+              className="block w-full rounded-xl bg-washi-100 dark:bg-sumi-700 px-3 py-2 text-left"
+            >
+              <span className="font-semibold">{c.name}</span>
+              <span className="block text-xs opacity-60">{c.address ?? c.nameJa ?? (c.station ? `Near ${c.station.en} Station` : '')}</span>
+            </button>
+          ))}
           <Btn
             className="w-full"
             onClick={() => {
               setPickFrom(false);
+              manualFrom.current = false;
               setParams((p) => {
                 p.delete('from');
                 return p;
               });
               loc.request();
+              if (loc.state.status === 'ok') setFrom({ name: 'My location', coord: loc.state.coord, station: nearestStation(loc.state.coord), source: 'location' });
             }}
           >
             📍 Use my current location
@@ -337,6 +397,7 @@ export default function Navigate() {
               variant="secondary"
               className="w-full"
               onClick={() => {
+                manualFrom.current = true;
                 setFrom({ name: h.name, nameJa: h.addressJa, coord: h.coord, station: h.nearestStation ? stationByName(h.nearestStation.replace(/ Station$/i, '')) : undefined, source: 'saved' });
                 setPickFrom(false);
               }}

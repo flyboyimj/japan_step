@@ -193,3 +193,14 @@ describe('NAVITIME wording', () => {
     expect(carPos('6')).toBe('car 6');
   });
 });
+
+describe('rankPlaces', () => {
+  it('weights rating by review count, and sorts by distance or popularity', async () => {
+    const { rankPlaces } = await import('../src/lib/rank');
+    const mk = (id: string, rating: number, ratingCount: number, distanceM: number) => ({ id, name: id, category: 'x', coord: { lat: 0, lng: 0 }, rating, ratingCount, distanceM, provenance: 'live' as const });
+    const list = [mk('tiny5', 5, 3, 100), mk('big46', 4.6, 20000, 900), mk('mid4', 4.0, 500, 50)];
+    expect(rankPlaces(list, 'top').map((p) => p.id)).toEqual(['big46', 'tiny5', 'mid4']);
+    expect(rankPlaces(list, 'near')[0].id).toBe('mid4');
+    expect(rankPlaces(list, 'popular')[0].id).toBe('big46');
+  });
+});

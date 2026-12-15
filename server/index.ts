@@ -145,14 +145,16 @@ app.post(
     const { category, near, query } = req.body ?? {};
     if (!isCoord(near)) return void res.status(400).json({ error: 'Missing location' });
     const headers = { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GOOGLE_KEY, 'X-Goog-FieldMask': PLACE_FIELDS };
-    const circle = { center: { latitude: near.lat, longitude: near.lng }, radius: 1500 };
     const type = TYPE_MAP[String(category)];
+    // Sights are worth a longer trip, so search wider and let Google rank by popularity.
+    const sights = category === 'attraction';
+    const circle = { center: { latitude: near.lat, longitude: near.lng }, radius: sights ? 5000 : 1500 };
     let places: GPlace[] = [];
     if (type && !query) {
       try {
         const j = await jfetch<{ places?: GPlace[] }>('https://places.googleapis.com/v1/places:searchNearby', {
           method: 'POST', headers,
-          body: JSON.stringify({ includedTypes: [type], maxResultCount: 15, rankPreference: 'DISTANCE', languageCode: 'en', regionCode: 'JP', locationRestriction: { circle } }),
+          body: JSON.stringify({ includedTypes: [type], maxResultCount: 20, rankPreference: sights ? 'POPULARITY' : 'DISTANCE', languageCode: 'en', regionCode: 'JP', locationRestriction: { circle } }),
         });
         places = j.places ?? [];
       } catch (e) {

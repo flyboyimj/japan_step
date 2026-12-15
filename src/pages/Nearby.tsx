@@ -4,8 +4,10 @@ import { Btn, Card, Empty, Notice, PageHeader, ProvenanceBadge, ShowCard } from 
 import MapView from '../components/MapView';
 import { CATEGORIES, categoryById, demoPlaces } from '../data/places';
 import { api, getStatus } from '../lib/api';
+import { resolveDestination, type Place0 } from '../lib/routing';
 import { fmtDistance, googleMapsSearchUrl, haversineM, lastKnownLocation, useLocation, walkMinutes } from '../lib/geo';
 import type { LatLng, Place } from '../lib/types';
+import { rankPlaces, SORTS, type SortMode } from '../lib/rank';
 
 export default function Nearby() {
   const { cat = 'restaurant' } = useParams();
@@ -18,11 +20,42 @@ export default function Nearby() {
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<null | { ja: string; en: string; sub?: string }>(null);
   const [area, setArea] = useState('');
-  const [areaCenter, setAreaCenter] = useState<LatLng | null>(null);
+  const [areaCenter, setAreaCenterRaw] = useState<{ coord: LatLng; name: string } | null>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('js:nearbyStart') ?? 'null');
+    } catch {
+      return null;
+    }
+  });
+  const setAreaCenter = (v: { coord: LatLng; name: string } | null) => {
+    setAreaCenterRaw(v);
+    try {
+      if (v) sessionStorage.setItem('js:nearbyStart', JSON.stringify(v));
+      else sessionStorage.removeItem('js:nearbyStart');
+    } catch {
+      /* ignore */
+    }
+  };
+  const [editStart, setEditStart] = useState(false);
+  const [matches, setMatches] = useState<Place0[] | null>(null);
+  const [sort, setSort] = useState<SortMode>(cat === 'attraction' ? 'top' : 'near');
+  useEffect(() => setSort(cat === 'attraction' ? 'top' : 'near'), [cat]);
+
+  const findStart = async (text: string) => {
+    if (!text.trim()) return;
+    setMatches(null);
+    const r = await resolveDestination(text.trim(), here ?? undefined);
+    if (r.results.length === 1 && r.results[0].coord) {
+      setAreaCenter({ coord: r.results[0].coord, name: r.results[0].name });
+      setEditStart(false);
+    } else if (r.results.length) setMatches(r.results.filter((x) => x.coord));
+    else setNotice(r.message ?? `Couldn't find "${text}".`);
+  };
 
   const here: LatLng | null = state.status === 'ok' ? state.coord : null;
   const fallback = !here ? lastKnownLocation()?.coord ?? null : null;
-  const center = here ?? areaCenter ?? fallback;
+  const center = areaCenter?.coord ?? here ?? fallback;
+  const startLabel = areaCenter ? areaCenter.name : here ? 'My location' : fallback ? 'Last known location' : null;
 
   useEffect(() => {
     if (state.status === 'idle') request();
@@ -58,11 +91,13 @@ export default function Nearby() {
     };
   }, [category.id, center?.lat, center?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const ranked = places ? rankPlaces(places, sort) : [];
+
   return (
     <div>
       <PageHeader
         title={`${category.icon} ${category.label}`}
-        subtitle={here ? 'Near you' : fallback ? 'Near your last known location' : 'Location needed'}
+        subtitle={startLabel ? `Near ${startLabel}` : 'Choose a starting point'}
         right={
           <div className="flex rounded-full bg-washi-100 dark:bg-sumi-700 p-1 text-sm font-bold">
             {(['list', 'map'] as const).map((v) => (
@@ -88,24 +123,84 @@ export default function Nearby() {
             </Empty>
             <div className="grid gap-2">
               <Btn onClick={request}>📍 Use my location</Btn>
-              <form
-                className="flex gap-2"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!area.trim()) return;
-                  try {
-                    const g = await api.geocode(area.trim());
-                    if (g.results[0]) setAreaCenter(g.results[0].coord);
-                    else setNotice(`Couldn't find "${area}". Try a station or district name.`);
-                  } catch {
-                    setNotice('Area search needs a connection.');
-                  }
-                }}
-              >
-                <input value={area} onChange={(e) => setArea(e.target.value)} placeholder="Or type an area, e.g. Shinjuku" className="min-h-[52px] flex-1 rounded-2xl border border-washi-300 dark:border-sumi-600 bg-white dark:bg-sumi-800 px-4" />
-                <Btn type="submit" variant="secondary">Search</Btn>
-              </form>
+              <Btn variant="secondary" onClick={() => setEditStart(true)}>⌨️ Type a starting place</Btn>
             </div>
+          </div>
+        )}
+        {(center || editStart) && (
+          <Card>
+            {!editStart ? (
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold uppercase opacity-50">Starting from</p>
+                  <p className="truncate font-bold">{startLabel}</p>
+                </div>
+                <Btn variant="secondary" className="shrink-0 !min-h-[44px] text-sm" onClick={() => setEditStart(true)}>
+                  Change
+                </Btn>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase opacity-50">Starting from</p>
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    findStart(area);
+                  }}
+                >
+                  <input
+                    autoFocus
+                    aria-label="Starting place"
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    placeholder="Hotel, station, area or address"
+                    className="min-h-[52px] min-w-0 flex-1 rounded-2xl border border-washi-300 dark:border-sumi-600 bg-white dark:bg-sumi-800 px-4"
+                  />
+                  <Btn type="submit">Go</Btn>
+                </form>
+                {matches?.map((m, k) => (
+                  <button
+                    key={k}
+                    onClick={() => {
+                      setAreaCenter({ coord: m.coord!, name: m.name });
+                      setMatches(null);
+                      setEditStart(false);
+                    }}
+                    className="block w-full rounded-xl bg-washi-100 dark:bg-sumi-700 px-3 py-2 text-left"
+                  >
+                    <span className="font-semibold">{m.name}</span>
+                    <span className="block text-xs opacity-60">{m.address ?? m.nameJa ?? ''}</span>
+                  </button>
+                ))}
+                <div className="grid grid-cols-2 gap-2">
+                  <Btn
+                    variant="secondary"
+                    className="!min-h-[44px] text-sm"
+                    onClick={() => {
+                      setAreaCenter(null);
+                      setEditStart(false);
+                      setMatches(null);
+                      request();
+                    }}
+                  >
+                    📍 Use my location
+                  </Btn>
+                  <Btn variant="secondary" className="!min-h-[44px] text-sm" onClick={() => { setEditStart(false); setMatches(null); }}>
+                    Cancel
+                  </Btn>
+                </div>
+              </div>
+            )}
+          </Card>
+        )}
+        {center && places && places.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto">
+            {SORTS.map((x) => (
+              <button key={x.id} onClick={() => setSort(x.id)} className={`shrink-0 rounded-full px-3 py-2 text-sm font-bold ${sort === x.id ? 'bg-sumi text-white dark:bg-washi dark:text-sumi' : 'bg-washi-100 dark:bg-sumi-700'}`}>
+                {x.label}
+              </button>
+            ))}
           </div>
         )}
         {notice && <Notice tone="warn">{notice}</Notice>}
@@ -116,16 +211,16 @@ export default function Nearby() {
               <MapView
                 height={420}
                 me={here ?? undefined}
-                markers={places.map((p, i) => ({ id: p.id, coord: p.coord, label: p.name, short: String(i + 1), color: p.provenance === 'demo' ? '#a21caf' : '#BC002D' }))}
+                markers={ranked.map((p, i) => ({ id: p.id, coord: p.coord, label: p.name, short: String(i + 1), color: p.provenance === 'demo' ? '#a21caf' : '#BC002D' }))}
               />
             ) : null}
             {places.length === 0 && <Empty icon="🔍" title="Nothing found nearby">Try another category, or search by name in Navigate.</Empty>}
-            {places.map((p, i) => (
+            {ranked.map((p, i) => (
               <Card key={p.id}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-lg font-bold leading-tight">
-                      {view === 'map' && <span className="mr-1 text-hinomaru">{i + 1}.</span>}
+                      {places.length > 1 && <span className="mr-1 text-hinomaru">#{i + 1}</span>}
                       {p.name}
                     </p>
                     {p.nameJa && <p className="font-jp text-sm opacity-70">{p.nameJa}</p>}

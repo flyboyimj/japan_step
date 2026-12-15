@@ -70,6 +70,8 @@ export interface JourneyStep {
   arriveTime?: Maybe<string>;
   stops?: Maybe<number>;
   exit?: Maybe<string>;
+  /** Original Japanese exit name, to match station signs. */
+  exitJa?: string;
   ticket?: string;
   icCard?: Maybe<boolean>;
   signs?: { en: string; ja: string }[]; // signs to look for

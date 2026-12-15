@@ -129,6 +129,7 @@ export function parseNavitime(items: Item[], fromName: string, toName: string): 
           durationMin: s.time,
           distanceM: s.distance,
           exit: prev?.gateway ? V(exitName(prev.gateway)) : undefined,
+          exitJa: prev?.gateway || undefined,
           coord: next?.coord ? { lat: next.coord.lat, lng: next.coord.lon } : undefined,
         });
         continue;

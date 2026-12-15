@@ -8,7 +8,7 @@ export const JP = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
 const C = '々-〇぀-ヿ㐀-鿿';
 // A run starts with a Japanese character and may carry digits and joiners inside (国道246号, 1丁目, 泉岳寺-羽田空港).
 const JP_RUN = new RegExp(`[${C}](?:[${C}0-9\\-/・ー]*[${C}0-9])?`, 'g');
-const KEEP = new Set(['ja', 'nameJa', 'addressJa', 'sourceNote', 'id', 'mapsUrl']);
+const KEEP = new Set(['ja', 'nameJa', 'addressJa', 'exitJa', 'sourceNote', 'id', 'mapsUrl']);
 
 export async function toEnglish<T>(data: T, translate: Translate, cache: Map<string, string>, wholeNames: string[] = []): Promise<T> {
   const found = new Set<string>();

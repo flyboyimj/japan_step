@@ -179,7 +179,7 @@ export function parseNavitime(items: Item[], fromName: string, toName: string): 
       steps.push({
         id: id(),
         kind: isTrain ? 'board' : 'bus',
-        title: `Board the ${line.name}${dir ? ` for ${dir}` : ''}`,
+        title: `Board the ${line.name}${dir ? ` heading towards ${dir}` : ''}`,
         detail: `${s.transport?.name && s.transport.name !== line.name ? `${s.transport.name}. ` : ''}${s.transport?.getoff ? `Best car for exiting: ${carPos(s.transport.getoff)}.` : ''}`.trim() || 'Check the destination shown on the train.',
         station: board,
         line,

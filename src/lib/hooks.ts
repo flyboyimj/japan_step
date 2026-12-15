@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, getStatus, type ApiStatus } from './api';
+import { api, getStatus, onStatus, type ApiStatus } from './api';
 import { useStored } from './storage';
 import { useSettings } from './settings';
 
@@ -23,9 +23,16 @@ export function useApiStatus() {
   const online = useOnline();
   useEffect(() => {
     let alive = true;
+    const off = onStatus((x) => alive && setS(x));
     getStatus(true).then((x) => alive && setS(x));
+    // If the server didn't answer (asleep, or a blip), keep trying while the phone is online.
+    const timer = setInterval(() => {
+      if (navigator.onLine) getStatus().then((x) => alive && setS(x));
+    }, 15000);
     return () => {
       alive = false;
+      off();
+      clearInterval(timer);
     };
   }, [online]);
   return s;

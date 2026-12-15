@@ -39,11 +39,11 @@ export default function Layout() {
         </button>
         <span
           className={`ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
-            !online ? 'bg-slate-600 text-white' : live ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-black'
+            !online ? 'bg-slate-600 text-white' : !status ? 'bg-sky-600 text-white' : live ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-black'
           }`}
-          title={!online ? 'No internet. Saved info still works.' : live ? 'Live services connected' : 'Demo / reference mode — live APIs not configured'}
+          title={!online ? 'No internet. Saved info still works.' : !status ? 'Waking up the JapanStep server (up to a minute)' : live ? 'Live services connected' : status.online ? 'Demo / reference mode — live APIs not configured' : 'Server not reachable — retrying'}
         >
-          {!online ? 'OFFLINE' : live ? 'LIVE' : 'DEMO MODE'}
+          {!online ? 'OFFLINE' : !status ? 'CONNECTING…' : live ? 'LIVE' : status.online ? 'DEMO MODE' : 'RECONNECTING…'}
         </span>
         <div className="flex-1" />
         <button onClick={() => nav('/settings')} aria-label="Settings" className="h-10 w-10 rounded-full bg-washi-100 dark:bg-sumi-700 text-lg">

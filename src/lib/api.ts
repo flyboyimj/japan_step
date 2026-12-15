@@ -60,15 +60,36 @@ export class ApiError extends Error {
 }
 
 let statusCache: ApiStatus | null = null;
+let inflight: Promise<ApiStatus> | null = null;
+const listeners = new Set<(s: ApiStatus) => void>();
+export function onStatus(fn: (s: ApiStatus) => void) {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+/**
+ * The server can be asleep (free hosting) and take up to a minute to wake, while
+ * the installed app opens instantly from its cache. So: wait up to 75 s for the
+ * first answer, share one request between callers, and never cache a failure
+ * for long while the phone is online.
+ */
 export async function getStatus(force = false): Promise<ApiStatus> {
-  if (statusCache && !force && Date.now() - statusCache.checkedAt < 60000) return statusCache;
-  try {
-    const s = await req<Omit<ApiStatus, 'online' | 'checkedAt'>>('/api/status', { timeoutMs: 5000 });
-    statusCache = { ...s, online: true, checkedAt: Date.now() };
-  } catch {
-    statusCache = { ...OFFLINE, checkedAt: Date.now() };
-  }
-  return statusCache;
+  const age = statusCache ? Date.now() - statusCache.checkedAt : Infinity;
+  const fresh = statusCache && (statusCache.online ? age < 60000 : age < 5000 || !navigator.onLine);
+  if (fresh && !force) return statusCache!;
+  if (inflight) return inflight;
+  inflight = (async () => {
+    try {
+      const s = await req<Omit<ApiStatus, 'online' | 'checkedAt'>>('/api/status', { timeoutMs: navigator.onLine ? 75000 : 3000 });
+      statusCache = { ...s, online: true, checkedAt: Date.now() };
+    } catch {
+      statusCache = { ...OFFLINE, checkedAt: Date.now() };
+    }
+    inflight = null;
+    listeners.forEach((fn) => fn(statusCache!));
+    return statusCache;
+  })();
+  return inflight;
 }
 
 export const api = {

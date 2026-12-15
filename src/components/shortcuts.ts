@@ -2,6 +2,7 @@ import type { ShortcutId } from '../lib/settings';
 
 export const SHORTCUTS: Record<ShortcutId, { label: string; icon: string; to: string; tone?: 'red' | 'dark' }> = {
   navigate: { label: 'Navigate Somewhere', icon: '🧭', to: '/go', tone: 'red' },
+  popular: { label: 'Popular Stations', icon: '🚉', to: '/stations' },
   home: { label: 'Take Me Home / Hotel', icon: '🏨', to: '/take-me-home', tone: 'dark' },
   trains: { label: 'Trains & Subway', icon: '🚆', to: '/trains' },
   airport: { label: 'Airport Transport', icon: '✈️', to: '/airport' },

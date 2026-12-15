@@ -67,6 +67,10 @@ export default function Home() {
       <section>
         <h2 className="mb-2 text-xl font-bold">Where would you like to go?</h2>
         <SearchBox onSubmit={(q) => nav(`/go?q=${encodeURIComponent(q)}`)} />
+        <button onClick={() => nav('/stations')} className="mt-2 flex w-full items-center justify-between rounded-2xl bg-sumi px-4 py-3 text-left font-bold text-white dark:bg-washi dark:text-sumi">
+          <span>🚉 Popular stations in Japan</span>
+          <span>›</span>
+        </button>
         {recent.length > 0 && (
           <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
             {recent.slice(0, 6).map((r) => (

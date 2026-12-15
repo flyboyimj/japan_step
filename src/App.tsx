@@ -1,3 +1,4 @@
+import PopularStations from './pages/PopularStations';
 import { HashRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SettingsProvider } from './lib/settings';
 import Layout from './components/Layout';
@@ -45,6 +46,7 @@ export default function App() {
             <Route path="emergency" element={<Emergency />} />
             <Route path="settings" element={<Settings />} />
             <Route path="trains" element={<Trains />} />
+            <Route path="stations" element={<PopularStations />} />
             <Route path="offline" element={<Offline />} />
             <Route path="*" element={<Home />} />
           </Route>

@@ -21,10 +21,12 @@ export type ShortcutId =
   | 'money'
   | 'etiquette'
   | 'lockers'
-  | 'hospital';
+  | 'hospital'
+  | 'popular';
 
 export const DEFAULT_SHORTCUTS: ShortcutId[] = [
   'navigate',
+  'popular',
   'home',
   'trains',
   'airport',

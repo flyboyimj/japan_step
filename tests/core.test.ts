@@ -232,3 +232,12 @@ describe('buildLegs', () => {
     expect(legs[3]).toMatchObject({ exit: 'Exit 1', from: { lat: 1.5, lng: 1.5 }, toCoord: { lat: 2, lng: 2 } });
   });
 });
+
+describe('popular stations', () => {
+  it('every curated stop is a known station with coordinates', async () => {
+    const { POPULAR_STOPS } = await import('../src/data/popular');
+    const { stationByName } = await import('../src/data/stations');
+    const missing = POPULAR_STOPS.flatMap((g) => g.stops).filter((p) => !stationByName(p.station)?.coord).map((p) => p.station);
+    expect(missing).toEqual([]);
+  });
+});

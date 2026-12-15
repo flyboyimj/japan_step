@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createClaude } from './claude.js';
 import { navitimeTransit, englishNames } from './navitime.js';
+import { toEnglish, JP } from './english.js';
 
 const env = (k: string) => (process.env[k] ?? '').trim() || undefined;
 const GOOGLE_KEY = env('GOOGLE_MAPS_API_KEY');
@@ -20,7 +21,7 @@ const NAVITIME_BASE = env('NAVITIME_BASE_URL'); // direct contract, e.g. https:/
 const PORT = Number(env('PORT') ?? 8787);
 const ORIGIN = env('ALLOWED_ORIGIN');
 
-const railNameCache = new Map<string, string>();
+const nameCache = new Map<string, string>();
 const claude = createClaude(env('ANTHROPIC_API_KEY'), env('ANTHROPIC_MODEL') ?? 'claude-opus-5-5');
 
 const app = express();
@@ -164,10 +165,11 @@ app.post(
       });
       places = j.places ?? [];
     }
-    res.json({
-      places: places.map((p) => ({
+    let out = places.map((p) => ({
         id: p.id,
         name: p.displayName?.text ?? 'Unnamed place',
+        nameJa: p.displayName?.text && JP.test(p.displayName.text) ? p.displayName.text : undefined,
+        addressJa: p.formattedAddress && JP.test(p.formattedAddress) ? p.formattedAddress : undefined,
         category: p.primaryTypeDisplayName?.text ?? String(category),
         coord: { lat: p.location.latitude, lng: p.location.longitude },
         address: p.formattedAddress,
@@ -181,9 +183,10 @@ app.post(
           ? [p.paymentOptions.acceptsCashOnly ? 'Cash only' : 'Cash', p.paymentOptions.acceptsCreditCards ? 'Credit card' : '', p.paymentOptions.acceptsNfc ? 'Contactless/IC' : ''].filter(Boolean)
           : undefined,
         mapsUrl: p.googleMapsUri,
-        provenance: 'live',
-      })),
-    });
+        provenance: 'live' as const,
+      }));
+    if (claude) out = await toEnglish(out, (n) => claude.englishNames(n), nameCache);
+    res.json({ places: out });
   }),
 );
 
@@ -211,11 +214,9 @@ app.post(
     );
     const r = j.routes?.[0];
     if (!r) return void res.status(404).json({ error: 'No route found' });
-    res.json({
-      durationMin: Math.round(parseInt(r.duration) / 60),
-      distanceM: r.distanceMeters,
-      steps: r.legs.flatMap((l) => l.steps).filter((s) => s.navigationInstruction).map((s) => ({ text: s.navigationInstruction!.instructions, distanceM: s.distanceMeters })),
-    });
+    let steps = r.legs.flatMap((l) => l.steps).filter((s) => s.navigationInstruction).map((s) => ({ text: s.navigationInstruction!.instructions, distanceM: s.distanceMeters }));
+    if (claude) steps = await toEnglish(steps, (n) => claude.englishNames(n), nameCache);
+    res.json({ durationMin: Math.round(parseInt(r.duration) / 60), distanceM: r.distanceMeters, steps });
   }),
 );
 
@@ -228,7 +229,7 @@ app.post(
     const { from, to, fromName, toName, order } = req.body ?? {};
     if (!isCoord(from) || !isCoord(to)) return void res.status(400).json({ error: 'Missing coordinates' });
     let options = await navitimeTransit({ from, to, fromName: String(fromName ?? 'Start'), toName: String(toName ?? 'Destination'), order, rapidApiKey: RAPIDAPI_KEY, baseUrl: NAVITIME_BASE });
-    if (claude && !NAVITIME_BASE) options = await englishNames(options, (n) => claude.railNames(n), railNameCache);
+    if (claude && !NAVITIME_BASE) options = await englishNames(options, (n) => claude.englishNames(n), nameCache);
     res.json({ options });
   }),
 );

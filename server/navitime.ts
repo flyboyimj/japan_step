@@ -12,6 +12,7 @@
 //
 // The response parser is defensive: every field that NAVITIME returns is
 // marked verified; anything missing is left null and shown as "Not verified".
+import { toEnglish, type Translate } from './english.js';
 import type { JourneyOption, JourneyStep, LineRef, Maybe, StationRef } from '../src/lib/types';
 
 type Pt = {
@@ -79,51 +80,11 @@ export function carPos(g: string): string {
   return m[k] ? `${m[k]} of the train` : k;
 }
 
-const JP = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
-const JP_RUN = /[\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uff10-\uff5a（）・ー\-]*[\u3005\u3040-\u30ff\u3400-\u9fff][\u3005-\u3007\u3040-\u30ff\u3400-\u9fff（）・ー\-]*/g;
-
-/**
- * NAVITIME on RapidAPI only returns Japanese names. Replace Japanese runs in the
- * route with English (via `translate`), keeping every StationRef.ja as the
- * original so the app can still show the Japanese on signs. Names that can't be
- * translated stay in Japanese rather than being guessed.
- */
-export async function englishNames(options: JourneyOption[], translate: (names: string[]) => Promise<Record<string, string>>, cache: Map<string, string>): Promise<JourneyOption[]> {
-  const found = new Set<string>();
-  const walk = (v: unknown, key?: string, fn?: (s: string) => string): unknown => {
-    if (typeof v === 'string') {
-      if (key === 'ja' || key === 'sourceNote' || !JP.test(v)) return v;
-      const norm = v.normalize('NFKC');
-      if (!fn) {
-        for (const m of norm.match(JP_RUN) ?? []) found.add(m);
-        return v;
-      }
-      return fn(norm);
-    }
-    if (Array.isArray(v)) return v.map((x) => walk(x, key, fn));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k, fn)]));
-    return v;
-  };
-  walk(options);
-  // Whole "JR山手線"-style names read better than piecewise runs, so also send names that start with Latin letters.
-  for (const o of options) for (const l of o.lines ?? []) if (JP.test(l.name)) found.add(l.name.normalize('NFKC'));
-  const missing = [...found].filter((n) => !cache.has(n));
-  if (missing.length) {
-    try {
-      const got = await translate(missing.slice(0, 120));
-      for (const [ja, en] of Object.entries(got)) if (en && !JP.test(en)) cache.set(ja, en);
-      if (cache.size > 5000) cache.clear();
-    } catch {
-      /* keep Japanese if translation fails */
-    }
-  }
-  // Longest names first, so "JR山手線" wins over its "山手線" piece.
-  const keys = [...found].filter((k) => cache.has(k)).sort((a, b) => b.length - a.length);
-  const tr = (s: string) => {
-    for (const k of keys) if (s.includes(k)) s = s.split(k).join(cache.get(k)!);
-    return s;
-  };
-  return walk(options, undefined, tr) as JourneyOption[];
+/** NAVITIME on RapidAPI only returns Japanese names: translate them, keeping each StationRef.ja. */
+export async function englishNames(options: JourneyOption[], translate: Translate, cache: Map<string, string>): Promise<JourneyOption[]> {
+  // Whole "JR山手線"-style line names read better than piecewise runs.
+  const extra = options.flatMap((o) => (o.lines ?? []).map((l) => l.name));
+  return toEnglish(options, translate, cache, extra);
 }
 
 const TRAIN_TYPES = /train|subway|shinkansen|superexpress|rapid|express|local|monorail|tram/;

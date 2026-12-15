@@ -18,8 +18,8 @@ export interface ClaudeApi {
   chat(messages: { role: 'user' | 'assistant'; content: string }[], context: Record<string, unknown>): Promise<string>;
   vision(b64: string, mediaType: string, mode: 'sign' | 'menu' | 'general'): Promise<{ original: string; translation: string; notes?: string; items?: { ja: string; en: string; price?: string; note?: string }[] }>;
   translate(text: string, target: 'ja' | 'en'): Promise<{ text: string; romaji?: string }>;
-  /** Official English names for Japanese station/line/train-type/exit names (e.g. 渋谷 → Shibuya). */
-  railNames(names: string[]): Promise<Record<string, string>>;
+  /** English for Japanese names (stations, lines, exits, shops, restaurants, streets, addresses). */
+  englishNames(names: string[]): Promise<Record<string, string>>;
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -135,12 +135,12 @@ export function createClaude(apiKey: string | undefined, model: string): ClaudeA
       );
     },
 
-    async railNames(names) {
+    async englishNames(names) {
       const r = await structured<{ names: { ja: string; en: string }[] }>(
         [
           {
             type: 'text',
-            text: `These are Japanese railway terms from a live route search: station names, line names, train types, route segments and station exits. Give the English name a tourist would see on official signs in Japan (Hepburn romanisation for places, standard operator English for lines and train types). Examples: 渋谷 → Shibuya; JR山手線 → JR Yamanote Line; 京急本線特急(泉岳寺-羽田空港) → Keikyu Main Line Limited Express (Sengakuji–Haneda Airport); 東口 → East Exit; 各駅停車 → Local. Return one entry per input, with ja copied exactly.\n\n${names.map((n) => `- ${n}`).join('\n')}`,
+            text: `These are Japanese names and phrases from live map and route searches in a travel app: station names, railway lines, train types, station exits, restaurant and shop names, building names, street and road names, and address parts. Give the English a tourist would see on official signs in Japan: Hepburn romanisation for place names, standard operator English for lines and train types. For shop and restaurant names, translate the descriptive words and romanise the proper names so the tourist can still say them. Examples: 渋谷 → Shibuya; JR山手線 → JR Yamanote Line; 京急本線特急(泉岳寺-羽田空港) → Keikyu Main Line Limited Express (Sengakuji–Haneda Airport); 東口 → East Exit; 札幌ラーメン マルロク → Sapporo Ramen Maruroku; 元祖油堂 油そば → Ganso Aburado Abura Soba; 玉川通り → Tamagawa-dori Ave; 国道246号 → Route 246; 渋谷サクラステージ → Shibuya Sakura Stage; 〒150-0031 → 〒150-0031. Return one entry per input, with ja copied exactly.\n\n${names.map((n) => `- ${n}`).join('\n')}`,
           },
         ],
         {

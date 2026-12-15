@@ -166,3 +166,15 @@ describe('NAVITIME English names', () => {
     expect(o.label).toBe('渋谷');
   });
 });
+
+describe('toEnglish for places and walking steps', () => {
+  it('translates names and street names, keeps nameJa/addressJa', async () => {
+    const { toEnglish } = await import('../server/english');
+    const dict: Record<string, string> = { '札幌ラーメン': 'Sapporo Ramen', 'マルロク': 'Maruroku', '玉川通り/国道246号': 'Tamagawa-dori Ave/Route 246' };
+    const tr = async (n: string[]) => Object.fromEntries(n.filter((x) => dict[x]).map((x) => [x, dict[x]]));
+    const [p] = await toEnglish([{ name: '札幌ラーメン マルロク', nameJa: '札幌ラーメン マルロク' }], tr, new Map());
+    expect(p).toEqual({ name: 'Sapporo Ramen Maruroku', nameJa: '札幌ラーメン マルロク' });
+    const [s] = await toEnglish([{ text: 'Head west on 玉川通り/国道246号', distanceM: 88 }], tr, new Map());
+    expect(s.text).toBe('Head west on Tamagawa-dori Ave/Route 246');
+  });
+});

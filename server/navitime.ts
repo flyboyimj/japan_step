@@ -73,11 +73,22 @@ function dirWord(d?: string): string | undefined {
   return d;
 }
 
+// 7番出口 → Exit 7, A3出口 → Exit A3, 東口 → East Exit (others are translated later).
+export function exitName(g: string): string {
+  const t = g.normalize('NFKC').trim();
+  const m = t.match(/^([A-Za-z]?\d+[a-z]?)番?出口$/);
+  if (m) return `Exit ${m[1]}`;
+  const dirs: Record<string, string> = { 東口: 'East Exit', 西口: 'West Exit', 南口: 'South Exit', 北口: 'North Exit', 中央口: 'Central Exit', 改札口: 'Ticket Gate' };
+  return dirs[t] ?? t;
+}
+
 // Car position for the quickest exit: 前 = front, 中 = middle, 後 = rear (寄り = "end of").
 export function carPos(g: string): string {
   const m: Record<string, string> = { 前: 'front', 中: 'middle', 中央: 'middle', 後: 'rear', 後ろ: 'rear', 前寄り: 'front end', 後寄り: 'rear end', 中央寄り: 'middle' };
   const k = g.trim();
-  return m[k] ? `${m[k]} of the train` : k;
+  if (m[k]) return `${m[k]} of the train`;
+  if (/^\d+$/.test(k)) return `car ${k}`;
+  return k;
 }
 
 /** NAVITIME on RapidAPI only returns Japanese names: translate them, keeping each StationRef.ja. */
@@ -114,10 +125,10 @@ export function parseNavitime(items: Item[], fromName: string, toName: string): 
           id: id(),
           kind: 'walk',
           title: isLast ? `Walk to ${toName}` : next?.name ? `Walk to ${next.name}` : 'Walk',
-          detail: `About ${s.time ?? '?'} min (${s.distance ?? '?'} m).${prev?.gateway ? ` Leave via ${prev.gateway}.` : ''}`,
+          detail: `About ${s.time ?? '?'} min${s.distance ? ` (${s.distance} m)` : ''}.${prev?.gateway ? ` Leave via ${exitName(prev.gateway)}.` : ''}`,
           durationMin: s.time,
           distanceM: s.distance,
-          exit: prev?.gateway ? V(prev.gateway) : undefined,
+          exit: prev?.gateway ? V(exitName(prev.gateway)) : undefined,
           coord: next?.coord ? { lat: next.coord.lat, lng: next.coord.lon } : undefined,
         });
         continue;

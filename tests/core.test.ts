@@ -178,3 +178,13 @@ describe('toEnglish for places and walking steps', () => {
     expect(s.text).toBe('Head west on Tamagawa-dori Ave/Route 246');
   });
 });
+
+describe('NAVITIME wording', () => {
+  it('names exits and cars in English', async () => {
+    const { exitName, carPos } = await import('../server/navitime');
+    expect(exitName('7番出口')).toBe('Exit 7');
+    expect(exitName('Ａ３出口')).toBe('Exit A3');
+    expect(exitName('東口')).toBe('East Exit');
+    expect(carPos('6')).toBe('car 6');
+  });
+});

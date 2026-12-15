@@ -69,7 +69,9 @@ export async function resolveDestination(input: string, near?: LatLng): Promise<
     }
   }
   // Exact offline matches (stations, landmarks) first, then live results.
-  const all = [...results, ...live];
+  const simple = (s: string) => s.toLowerCase().replace(/ station$/, '').replace(/[^a-z0-9]/g, '');
+  const exact = results.some((r) => simple(r.name) === simple(q));
+  const all = exact || !live.length ? [...results, ...live] : [...live, ...results];
   if (!all.length)
     return {
       results: [],
@@ -244,7 +246,11 @@ export async function planJourney(from: Place0, to: Place0, opts: { luggage?: bo
           straight < 80000 ? api.walkDrive(from.coord, to.coord, 'DRIVE').catch(() => null) : Promise.resolve(null),
         ])
       : [null, null];
-    if (walk) options.push(liveWalkOption(from, to, walk));
+    if (walk) {
+      // NAVITIME sometimes returns a walk-only "route"; the Google street route is more useful.
+      for (let k = options.length - 1; k >= 0; k--) if (options[k].provenance === 'live' && options[k].mode === 'transit' && !options[k].lines?.length) options.splice(k, 1);
+      options.push(liveWalkOption(from, to, walk));
+    }
     else if (straight < 3000) options.push(walkOption(from, to, straight));
     if (straight < 80000) options.push(taxiOption(from, to, straight, drive));
     const hasTransit = options.some((o) => o.mode === 'transit' || o.mode === 'bus');

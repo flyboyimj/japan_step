@@ -347,8 +347,12 @@ app.post(
         }),
         signal: AbortSignal.timeout(15000),
       });
-      const j = (await r.json()) as { audioContent?: string; error?: { message?: string; status?: string } };
-      if (!r.ok || !j.audioContent) return void res.status(502).json({ error: `Text-to-speech: ${j.error?.status ?? r.status} ${j.error?.message ?? ''}`.trim() });
+      const j = (await r.json()) as { audioContent?: string; error?: { message?: string; status?: string; details?: { reason?: string; metadata?: Record<string, string> }[] } };
+      if (!r.ok || !j.audioContent) {
+        const reason = j.error?.details?.find((d) => d.reason)?.reason; // e.g. SERVICE_DISABLED, API_KEY_SERVICE_BLOCKED
+        console.warn('tts failed', JSON.stringify(j.error?.details ?? []));
+        return void res.status(502).json({ error: `Text-to-speech: ${j.error?.status ?? r.status} ${j.error?.message ?? ''}`.trim(), reason });
+      }
       audio = Buffer.from(j.audioContent, 'base64');
       if (ttsCache.size > 500) ttsCache.clear();
       ttsCache.set(key, audio);

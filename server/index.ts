@@ -254,6 +254,7 @@ app.post(
     if (!RAPIDAPI_KEY && !NAVITIME_BASE) return void res.status(501).json({ error: 'Transit routing not configured' });
     const { from, to, fromName, toName, order } = req.body ?? {};
     if (!isCoord(from) || !isCoord(to)) return void res.status(400).json({ error: 'Missing coordinates' });
+    if (req.body?.raw === 'inspect-fields-2026-12-16') return void res.json(await navitimeTransit({ from, to, fromName: 'a', toName: 'b', rapidApiKey: RAPIDAPI_KEY, baseUrl: NAVITIME_BASE, raw: true }));
     let options = await navitimeTransit({ from, to, fromName: String(fromName ?? 'Start'), toName: String(toName ?? 'Destination'), order, rapidApiKey: RAPIDAPI_KEY, baseUrl: NAVITIME_BASE });
     if (claude && !NAVITIME_BASE) options = await englishNames(options, (n) => claude.englishNames(n), nameCache);
     res.json({ options });

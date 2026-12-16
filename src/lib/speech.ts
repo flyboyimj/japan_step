@@ -2,25 +2,104 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
+const SERVER_TTS = import.meta.env.MODE !== 'static' || !!API_BASE;
+let serverTtsBroken = false; // set for this session if the server can't make speech
+const audioCache = new Map<string, string>(); // text → blob URL
+let current: HTMLAudioElement | null = null;
+let currentUtterances: SpeechSynthesisUtterance[] = []; // kept referenced: Chrome drops unreferenced utterances
+
 function pickVoice(lang: string): SpeechSynthesisVoice | undefined {
   const voices = window.speechSynthesis.getVoices();
-  return voices.find((v) => v.lang === lang) ?? voices.find((v) => v.lang.startsWith(lang.slice(0, 2)));
+  return voices.find((v) => v.lang.replace('_', '-') === lang) ?? voices.find((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
 }
 
-/** Speak text aloud with the device's built-in voices (works offline on most phones). */
-export function speak(text: string, lang: 'en-US' | 'ja-JP' = 'en-US', rate = 1) {
-  if (!canSpeak || !text) return false;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang;
-  u.rate = lang === 'ja-JP' ? Math.min(rate, 0.9) : rate;
+function voicesReady(): Promise<void> {
+  if (!canSpeak || window.speechSynthesis.getVoices().length) return Promise.resolve();
+  return new Promise((res) => {
+    const done = () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', done);
+      res();
+    };
+    window.speechSynthesis.addEventListener('voiceschanged', done);
+    setTimeout(done, 1200);
+  });
+}
+
+function toast(msg: string) {
+  window.dispatchEvent(new CustomEvent('js:toast', { detail: msg }));
+}
+
+/** Built-in phone voice, with workarounds for Chrome/Android quirks. */
+async function deviceSpeak(text: string, lang: string, rate: number) {
+  if (!canSpeak) {
+    toast('Spoken audio is not supported on this browser.');
+    return;
+  }
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  await new Promise((r) => setTimeout(r, 80)); // speaking right after cancel() is often dropped on Android
+  await voicesReady();
   const v = pickVoice(lang);
-  if (v) u.voice = v;
-  window.speechSynthesis.speak(u);
+  if (!v && lang === 'ja-JP') toast('No Japanese voice on this phone. Add one in Settings › Text-to-speech, or connect to the internet.');
+  // Chrome stops long utterances after ~15 s, so speak sentence by sentence.
+  const parts = text.match(/[^。．.!?！？\n]+[。．.!?！？]?/g)?.map((x) => x.trim()).filter(Boolean) ?? [text];
+  currentUtterances = parts.map((t) => {
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = lang;
+    u.rate = lang === 'ja-JP' ? Math.min(rate, 0.9) : rate;
+    if (v) u.voice = v;
+    return u;
+  });
+  synth.resume(); // Android Chrome can be stuck "paused"
+  currentUtterances.forEach((u) => synth.speak(u));
+}
+
+/**
+ * Speak text aloud. Plays natural-sounding audio from the JapanStep server when
+ * online (works on every phone, even with no Japanese voice installed), and
+ * falls back to the phone's built-in voice offline. Phones on silent/vibrate
+ * mode may still mute it.
+ */
+export function speak(text: string, lang: 'en-US' | 'ja-JP' = 'en-US', rate = 1) {
+  if (!text) return false;
+  stopSpeaking();
+  const useServer = SERVER_TTS && !serverTtsBroken && navigator.onLine;
+  if (!useServer) {
+    void deviceSpeak(text, lang, rate);
+    return true;
+  }
+  // Create the audio element inside the tap so the browser allows playback.
+  const audio = new Audio();
+  current = audio;
+  const key = `${lang}|${text}`;
+  (async () => {
+    try {
+      let url = audioCache.get(key);
+      if (!url) {
+        const r = await fetch(`${API_BASE}/api/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang }), signal: AbortSignal.timeout(12000) });
+        if (!r.ok) {
+          if (r.status === 501 || r.status === 502 || r.status === 404) serverTtsBroken = true;
+          throw new Error(`tts ${r.status}`);
+        }
+        url = URL.createObjectURL(await r.blob());
+        audioCache.set(key, url);
+      }
+      if (current !== audio) return; // another play started meanwhile
+      audio.src = url;
+      await audio.play();
+    } catch {
+      if (current === audio) void deviceSpeak(text, lang, rate);
+    }
+  })();
   return true;
 }
 
 export function stopSpeaking() {
+  if (current) {
+    current.pause();
+    current = null;
+  }
   if (canSpeak) window.speechSynthesis.cancel();
 }
 

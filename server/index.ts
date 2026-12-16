@@ -321,6 +321,44 @@ app.post(
 
 // ---------------------------------------------------------------- exchange rate
 let fxCache: { rate: number; date: string; source: string; at: number } | null = null;
+// ---------------------------------------------------------------- text to speech
+// Google Cloud Text-to-Speech with the same Google key (the API must be enabled on
+// that Google Cloud project). Phones without a Japanese voice installed stay silent
+// with the browser's built-in speech, so the app plays this audio first.
+const ttsCache = new Map<string, Buffer>();
+app.post(
+  '/api/tts',
+  limit(40),
+  wrap(async (req, res) => {
+    if (!GOOGLE_KEY) return void res.status(501).json({ error: 'Speech not configured' });
+    const text = String(req.body?.text ?? '').slice(0, 1500).trim();
+    const lang = req.body?.lang === 'ja-JP' ? 'ja-JP' : 'en-US';
+    if (!text) return void res.status(400).json({ error: 'Missing text' });
+    const key = `${lang}|${text}`;
+    let audio = ttsCache.get(key);
+    if (!audio) {
+      const r = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${GOOGLE_KEY}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: { text },
+          voice: { languageCode: lang, name: lang === 'ja-JP' ? 'ja-JP-Neural2-B' : 'en-US-Neural2-F' },
+          audioConfig: { audioEncoding: 'MP3', speakingRate: lang === 'ja-JP' ? 0.9 : 1 },
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const j = (await r.json()) as { audioContent?: string; error?: { message?: string; status?: string } };
+      if (!r.ok || !j.audioContent) return void res.status(502).json({ error: `Text-to-speech: ${j.error?.status ?? r.status} ${j.error?.message ?? ''}`.trim() });
+      audio = Buffer.from(j.audioContent, 'base64');
+      if (ttsCache.size > 500) ttsCache.clear();
+      ttsCache.set(key, audio);
+    }
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(audio);
+  }),
+);
+
 app.get(
   '/api/fx',
   wrap(async (_req, res) => {

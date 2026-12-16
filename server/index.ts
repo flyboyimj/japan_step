@@ -342,7 +342,7 @@ app.post(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           input: { text },
-          voice: { languageCode: lang, name: lang === 'ja-JP' ? 'ja-JP-Neural2-B' : 'en-US-Neural2-F' },
+          voice: { languageCode: lang, name: lang === 'ja-JP' ? 'ja-JP-Wavenet-B' : 'en-US-Wavenet-F' },
           audioConfig: { audioEncoding: 'MP3', speakingRate: lang === 'ja-JP' ? 0.9 : 1 },
         }),
         signal: AbortSignal.timeout(15000),

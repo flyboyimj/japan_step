@@ -1,7 +1,7 @@
 // Leg-by-leg view of a train route: walk → board (time, platform, direction,
 // best car) → ride → get off (time, station, platform) → exit → walk, with
 // turn-by-turn walking directions loaded on demand.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { JourneyOption, JourneyStep, LatLng, StationRef } from '../lib/types';
 import { api } from '../lib/api';
 
@@ -67,7 +67,25 @@ export function buildLegs(o: JourneyOption): Leg[] {
 const stName = (s?: StationRef) => (s ? `${s.en}${s.code ? ` (${s.code})` : ''}` : 'your stop');
 
 export default function RouteTimeline({ option }: { option: JourneyOption }) {
-  const legs = buildLegs(option);
+  const built = buildLegs(option);
+  // Platforms missing from the route are looked up in the background (usual platform, an estimate).
+  const [found, setFound] = useState<Record<number, string | null>>({});
+  const [looking, setLooking] = useState(false);
+  useEffect(() => {
+    const need = built.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === 'ride' && !l.platform && l.board) as { l: Extract<Leg, { kind: 'ride' }>; i: number }[];
+    if (!need.length) return;
+    let alive = true;
+    setLooking(true);
+    api
+      .platforms(need.map(({ l }) => ({ station: l.board!.ja ?? l.board!.en, line: l.line.name, towards: l.direction ?? '' })))
+      .then((r) => alive && setFound(Object.fromEntries(need.map(({ i }, k) => [i, r.platforms[k] ?? null]))))
+      .catch(() => {})
+      .finally(() => alive && setLooking(false));
+    return () => {
+      alive = false;
+    };
+  }, [option.id, option.fetchedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const legs = built.map((l, i) => (l.kind === 'ride' && !l.platform && found[i] ? { ...l, platform: found[i], platformSure: false } : l));
   if (!legs.some((l) => l.kind === 'ride')) return null;
   return (
     <ol className="mt-3 space-y-0">
@@ -100,7 +118,7 @@ export default function RouteTimeline({ option }: { option: JourneyOption }) {
                       {!l.platformSure && <span className="ml-1.5 text-xs opacity-70">usually · confirm on the boards</span>}
                     </>
                   ) : (
-                    <span className="text-xs opacity-70">Platform: check the departure boards</span>
+                    <span className="text-xs opacity-70">{looking ? 'Looking up the platform…' : 'Platform: check the departure boards'}</span>
                   )}
                 </p>
                 <p className="opacity-80">{[l.minutes != null ? `${l.minutes} min ride` : null, l.stops != null ? `${l.stops} stops` : null].filter(Boolean).join(' · ')}</p>

@@ -156,22 +156,38 @@ export function createClaude(apiKey: string | undefined, model: string): ClaudeA
       return Object.fromEntries(r.names.filter((n) => n.ja && n.en).map((n) => [n.ja, n.en]));
     },
     async platforms(q) {
-      const r = await structured<{ answers: { key: string; platform: string; sure: boolean }[] }>(
-        [
-          {
-            type: 'text',
-            text: `For each train boarding below in Japan, give the platform number (番線) where that line usually departs at that station in that direction. Use what you know of the station's layout. Set sure=false and platform to "" whenever you are not confident: a wrong platform sends a tourist to the wrong train, so only answer when you know it. Platform is just the number or code as signed (e.g. "3", "3・4", "B2").\n\n${q.map((x) => `- key=${x.key} | station: ${x.station} | line: ${x.line} | heading towards: ${x.towards}`).join('\n')}`,
-          },
-        ],
+      // Looks platforms up on the web (station guides, operator pages). Slow, so the app calls it
+      // in the background after showing the routes.
+      const schema = {
+        type: 'object',
+        additionalProperties: false,
+        required: ['answers'],
+        properties: { answers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['key', 'platform', 'sure'], properties: { key: { type: 'string' }, platform: { type: 'string' }, sure: { type: 'boolean' } } } } },
+      };
+      const msgs: Anthropic.Beta.Messages.BetaMessageParam[] = [
         {
-          type: 'object',
-          additionalProperties: false,
-          required: ['answers'],
-          properties: { answers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['key', 'platform', 'sure'], properties: { key: { type: 'string' }, platform: { type: 'string' }, sure: { type: 'boolean' } } } } },
+          role: 'user',
+          content: `For each train boarding below in Japan, find the platform number (番線 / のりば) where that line departs at that station in that direction. Search the operator's station page or a station platform guide when you are not certain. Set sure=false and platform to "" if you still cannot confirm it: a wrong platform sends a tourist to the wrong train. Platform is the number or code as signed (e.g. "3", "3・4", "B2").\n\n${q.map((x) => `- key=${x.key} | station: ${x.station} | line: ${x.line} | heading towards: ${x.towards}`).join('\n')}`,
         },
-        3000,
-      );
-      return Object.fromEntries(r.answers.map((a) => [a.key, a.sure && a.platform.trim() ? a.platform.trim() : null]));
+      ];
+      let r: Anthropic.Beta.Messages.BetaMessage | null = null;
+      for (let turn = 0; turn < 3; turn++) {
+        r = await client.beta.messages.create({
+          model,
+          max_tokens: 6000,
+          betas: [FALLBACK_BETA],
+          fallbacks: 'default',
+          output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+          tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: Math.min(6, q.length * 2) }],
+          messages: msgs,
+        });
+        if (r.stop_reason !== 'pause_turn') break;
+        msgs.push({ role: 'assistant', content: r.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+      }
+      if (!r || r.stop_reason === 'refusal') return {};
+      const texts = r.content.filter((b): b is Anthropic.Beta.Messages.BetaTextBlock => b.type === 'text');
+      const parsed = JSON.parse(texts[texts.length - 1]?.text ?? '{"answers":[]}') as { answers: { key: string; platform: string; sure: boolean }[] };
+      return Object.fromEntries(parsed.answers.map((a) => [a.key, a.sure && a.platform.trim() ? a.platform.trim() : null]));
     },
   };
 }

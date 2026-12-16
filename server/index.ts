@@ -257,13 +257,9 @@ app.post(
     if (!isCoord(from) || !isCoord(to)) return void res.status(400).json({ error: 'Missing coordinates' });
     let options = await navitimeTransit({ from, to, fromName: String(fromName ?? 'Start'), toName: String(toName ?? 'Destination'), order, rapidApiKey: RAPIDAPI_KEY, baseUrl: NAVITIME_BASE });
     if (claude) {
-      // Platforms are looked up on the Japanese names, so before translation.
-      const [withPlat, named] = await Promise.all([
-        addPlatforms(options, (q) => claude.platforms(q), platformCache),
-        NAVITIME_BASE ? Promise.resolve(options) : englishNames(options, (n) => claude.englishNames(n), nameCache),
-      ]);
-      const plat = new Map(withPlat.flatMap((o) => o.steps.map((st) => [`${o.id}/${st.id}`, st.platform] as const)));
-      options = named.map((o) => ({ ...o, steps: o.steps.map((st) => (st.kind === 'board' ? { ...st, platform: plat.get(`${o.id}/${st.id}`) ?? st.platform } : st)) }));
+      // Platforms already known are filled now; the rest are looked up by /api/platforms in the background.
+      options = await addPlatforms(options, null, platformCache);
+      if (!NAVITIME_BASE) options = await englishNames(options, (n) => claude.englishNames(n), nameCache);
     }
     res.json({ options });
   }),
@@ -330,6 +326,32 @@ app.post(
 
 // ---------------------------------------------------------------- exchange rate
 let fxCache: { rate: number; date: string; source: string; at: number } | null = null;
+// ---------------------------------------------------------------- platforms
+// Usual departure platform per (station, line, direction), looked up on the web by Claude.
+// Called by the app after it shows routes. Cached; marked as an estimate in the app.
+app.post(
+  '/api/platforms',
+  limit(10),
+  wrap(async (req, res) => {
+    if (!claude) return void res.status(501).json({ error: 'AI not configured' });
+    const qs = (Array.isArray(req.body?.queries) ? req.body.queries : [])
+      .slice(0, 8)
+      .map((x: Record<string, unknown>) => ({ station: String(x.station ?? '').slice(0, 60), line: String(x.line ?? '').slice(0, 80), towards: String(x.towards ?? '').slice(0, 60) }))
+      .filter((x: { station: string; line: string }) => x.station && x.line);
+    const keyOf = (x: { station: string; line: string; towards: string }) => `q|${x.station}|${x.line}|${x.towards}`;
+    const todo = qs.filter((x: { station: string; line: string; towards: string }) => !platformCache.has(keyOf(x)));
+    if (todo.length) {
+      try {
+        const got = await claude.platforms(todo.map((x: { station: string; line: string; towards: string }, i: number) => ({ key: String(i), ...x })));
+        todo.forEach((x: { station: string; line: string; towards: string }, i: number) => platformCache.set(keyOf(x), got[String(i)] ?? null));
+      } catch (e) {
+        console.warn('platform lookup failed', (e as Error).message);
+      }
+    }
+    res.json({ platforms: qs.map((x: { station: string; line: string; towards: string }) => platformCache.get(keyOf(x)) ?? null) });
+  }),
+);
+
 // ---------------------------------------------------------------- text to speech
 // Google Cloud Text-to-Speech with the same Google key (the API must be enabled on
 // that Google Cloud project). Phones without a Japanese voice installed stay silent

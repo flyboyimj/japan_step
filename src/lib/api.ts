@@ -108,6 +108,9 @@ export const api = {
       body: JSON.stringify({ from, to, mode }),
     }),
 
+  platforms: (queries: { station: string; line: string; towards: string }[]) =>
+    req<{ platforms: (string | null)[] }>('/api/platforms', { method: 'POST', body: JSON.stringify({ queries }), timeoutMs: 90000 }),
+
   translate: (text: string, target: 'ja' | 'en') =>
     req<{ text: string; romaji?: string; provider: string }>('/api/translate', { method: 'POST', body: JSON.stringify({ text, target }) }),
 

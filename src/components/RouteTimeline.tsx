@@ -15,6 +15,7 @@ type Leg =
       depart?: string | null;
       arrive?: string | null;
       platform?: string | null;
+      platformSure?: boolean;
       arrivePlatform?: string | null;
       direction?: string | null;
       car?: string;
@@ -47,6 +48,7 @@ export function buildLegs(o: JourneyOption): Leg[] {
         depart: st.departTime?.value,
         arrive: ride?.arriveTime?.value,
         platform: st.platform?.value,
+        platformSure: st.platform?.verified,
         arrivePlatform: ride?.platform?.value,
         direction: st.direction?.value,
         car,
@@ -91,9 +93,17 @@ export default function RouteTimeline({ option }: { option: JourneyOption }) {
                   🚆 {l.line.name}
                   {l.direction ? ` heading towards ${l.direction}` : ''}
                 </p>
-                <p className="opacity-80">
-                  {[l.platform ? `Platform ${l.platform}` : 'Platform: check the boards', l.minutes != null ? `${l.minutes} min ride` : null, l.stops != null ? `${l.stops} stops` : null].filter(Boolean).join(' · ')}
+                <p className="mt-0.5">
+                  {l.platform ? (
+                    <>
+                      <span className="rounded-md bg-sumi px-1.5 py-0.5 text-xs font-black text-white dark:bg-washi dark:text-sumi">Platform {l.platform}</span>
+                      {!l.platformSure && <span className="ml-1.5 text-xs opacity-70">usually · confirm on the boards</span>}
+                    </>
+                  ) : (
+                    <span className="text-xs opacity-70">Platform: check the departure boards</span>
+                  )}
                 </p>
+                <p className="opacity-80">{[l.minutes != null ? `${l.minutes} min ride` : null, l.stops != null ? `${l.stops} stops` : null].filter(Boolean).join(' · ')}</p>
                 {l.car && <p className="opacity-80">Best car for exiting: {l.car}</p>}
               </div>
               <p className="font-bold">

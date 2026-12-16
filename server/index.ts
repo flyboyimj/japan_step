@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createClaude } from './claude.js';
-import { navitimeTransit, englishNames } from './navitime.js';
+import { navitimeTransit, englishNames, addPlatforms } from './navitime.js';
 import { toEnglish, JP } from './english.js';
 
 const env = (k: string) => (process.env[k] ?? '').trim() || undefined;
@@ -22,6 +22,7 @@ const PORT = Number(env('PORT') ?? 8787);
 const ORIGIN = env('ALLOWED_ORIGIN');
 
 const nameCache = new Map<string, string>();
+const platformCache = new Map<string, string | null>();
 const claude = createClaude(env('ANTHROPIC_API_KEY'), env('ANTHROPIC_MODEL') ?? 'claude-opus-5-5');
 
 const app = express();
@@ -255,7 +256,15 @@ app.post(
     const { from, to, fromName, toName, order } = req.body ?? {};
     if (!isCoord(from) || !isCoord(to)) return void res.status(400).json({ error: 'Missing coordinates' });
     let options = await navitimeTransit({ from, to, fromName: String(fromName ?? 'Start'), toName: String(toName ?? 'Destination'), order, rapidApiKey: RAPIDAPI_KEY, baseUrl: NAVITIME_BASE });
-    if (claude && !NAVITIME_BASE) options = await englishNames(options, (n) => claude.englishNames(n), nameCache);
+    if (claude) {
+      // Platforms are looked up on the Japanese names, so before translation.
+      const [withPlat, named] = await Promise.all([
+        addPlatforms(options, (q) => claude.platforms(q), platformCache),
+        NAVITIME_BASE ? Promise.resolve(options) : englishNames(options, (n) => claude.englishNames(n), nameCache),
+      ]);
+      const plat = new Map(withPlat.flatMap((o) => o.steps.map((st) => [`${o.id}/${st.id}`, st.platform] as const)));
+      options = named.map((o) => ({ ...o, steps: o.steps.map((st) => (st.kind === 'board' ? { ...st, platform: plat.get(`${o.id}/${st.id}`) ?? st.platform } : st)) }));
+    }
     res.json({ options });
   }),
 );

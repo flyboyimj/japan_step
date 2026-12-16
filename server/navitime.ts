@@ -239,3 +239,36 @@ export async function navitimeTransit(o: {
   const j = (await r.json()) as { items?: Item[] };
   return parseNavitime(j.items ?? [], o.fromName, o.toName);
 }
+
+/**
+ * NAVITIME's route search has no platform numbers. Fill the usual departure
+ * platform for each boarding from a model's knowledge of the station, marked
+ * unverified ("usually"); unknown ones stay "check the boards". Cached.
+ */
+export async function addPlatforms(
+  options: JourneyOption[],
+  ask: (q: { key: string; station: string; line: string; towards: string }[]) => Promise<Record<string, string | null>>,
+  cache: Map<string, string | null>,
+): Promise<JourneyOption[]> {
+  const keyOf = (s: JourneyStep) => `${s.station?.ja ?? s.station?.en}|${s.line?.name}|${s.direction?.value ?? ''}`;
+  const boards = options.flatMap((o) => o.steps).filter((s) => s.kind === 'board' && s.station && s.line && !s.platform?.value);
+  const missing = [...new Map(boards.filter((s) => !cache.has(keyOf(s))).map((s) => [keyOf(s), s])).entries()].slice(0, 30);
+  if (missing.length) {
+    try {
+      const got = await ask(missing.map(([key, s], i) => ({ key: String(i), station: s.station!.ja ?? s.station!.en, line: s.line!.name, towards: s.direction?.value ?? 'unknown' })));
+      missing.forEach(([key], i) => cache.set(key, got[String(i)] ?? null));
+      if (cache.size > 3000) cache.clear();
+    } catch {
+      /* leave platforms unknown */
+    }
+  }
+  return options.map((o) => ({
+    ...o,
+    steps: o.steps.map((s) => {
+      if (s.kind !== 'board' || s.platform?.value) return s;
+      const p = cache.get(keyOf(s));
+      return p ? { ...s, platform: { value: p, verified: false, note: 'Usual platform (estimate). Confirm on the departure boards.' } } : s;
+    }),
+  }));
+}
+

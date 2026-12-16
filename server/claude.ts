@@ -20,6 +20,8 @@ export interface ClaudeApi {
   translate(text: string, target: 'ja' | 'en'): Promise<{ text: string; romaji?: string }>;
   /** English for Japanese names (stations, lines, exits, shops, restaurants, streets, addresses). */
   englishNames(names: string[]): Promise<Record<string, string>>;
+  /** Usual departure platform for a line/direction at a station, or null when not known with confidence. */
+  platforms(q: { key: string; station: string; line: string; towards: string }[]): Promise<Record<string, string | null>>;
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -152,6 +154,24 @@ export function createClaude(apiKey: string | undefined, model: string): ClaudeA
         4000,
       );
       return Object.fromEntries(r.names.filter((n) => n.ja && n.en).map((n) => [n.ja, n.en]));
+    },
+    async platforms(q) {
+      const r = await structured<{ answers: { key: string; platform: string; sure: boolean }[] }>(
+        [
+          {
+            type: 'text',
+            text: `For each train boarding below in Japan, give the platform number (番線) where that line usually departs at that station in that direction. Use what you know of the station's layout. Set sure=false and platform to "" whenever you are not confident: a wrong platform sends a tourist to the wrong train, so only answer when you know it. Platform is just the number or code as signed (e.g. "3", "3・4", "B2").\n\n${q.map((x) => `- key=${x.key} | station: ${x.station} | line: ${x.line} | heading towards: ${x.towards}`).join('\n')}`,
+          },
+        ],
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['answers'],
+          properties: { answers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['key', 'platform', 'sure'], properties: { key: { type: 'string' }, platform: { type: 'string' }, sure: { type: 'boolean' } } } } },
+        },
+        3000,
+      );
+      return Object.fromEntries(r.answers.map((a) => [a.key, a.sure && a.platform.trim() ? a.platform.trim() : null]));
     },
   };
 }

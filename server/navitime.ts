@@ -215,6 +215,7 @@ export async function navitimeTransit(o: {
   rapidApiKey?: string;
   baseUrl?: string;
   raw?: boolean;
+  extra?: Record<string, string>;
 }): Promise<JourneyOption[]> {
   const params = new URLSearchParams({
     start: `${o.from.lat},${o.from.lng}`,
@@ -225,6 +226,7 @@ export async function navitimeTransit(o: {
     coord_unit: 'degree',
     order: ['time_optimized', 'time', 'fare', 'transit', 'walk_distance'].includes(o.order ?? '') ? o.order! : 'time_optimized',
   });
+  for (const [k, v] of Object.entries(o.extra ?? {})) params.set(k, v);
   let url: string;
   const headers: Record<string, string> = {};
   if (o.baseUrl) {
@@ -238,6 +240,6 @@ export async function navitimeTransit(o: {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error(`NAVITIME ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const j = (await r.json()) as { items?: Item[] };
-  if (o.raw) return j.items?.[0] as unknown as JourneyOption[]; // TEMP: inspect fields
+  if (o.raw) return (j.items?.[0] ?? j) as unknown as JourneyOption[]; // TEMP: inspect fields
   return parseNavitime(j.items ?? [], o.fromName, o.toName);
 }
